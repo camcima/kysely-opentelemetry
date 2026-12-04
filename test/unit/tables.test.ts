@@ -252,6 +252,14 @@ describe('extractTablesFromRawSql', () => {
     expect(extractTablesFromRawSql('SELECT * FROM [a]]b] WHERE x = 1').tables).toEqual([]);
   });
 
+  it('a $ inside an identifier does not hide the tables that follow', () => {
+    for (const lexicon of [LEXICONS.mysql, LEXICONS.postgresql]) {
+      expect(
+        extractTablesFromRawSql('SELECT a$b$c FROM orders WHERE x = 1', lexicon).tables,
+      ).toEqual(['orders']);
+    }
+  });
+
   it('postgres: nested array brackets do not hide the tables that follow', () => {
     expect(
       extractTablesFromRawSql(

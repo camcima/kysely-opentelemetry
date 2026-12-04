@@ -354,6 +354,52 @@ describe('dialect lexicons', () => {
     );
   });
 
+  it('every dialect: a $ inside an identifier does not open a dollar-quote', () => {
+    // `$` is legal inside identifiers on PostgreSQL, MySQL, SQL Server and
+    // SQLite, and PostgreSQL itself never starts a dollar-quote right after
+    // an identifier character.
+    for (const lexicon of Object.values(LEXICONS)) {
+      expect(scrubSqlText('SELECT a$b$c FROM t WHERE x = 1', lexicon)).toBe(
+        'SELECT a$b$c FROM t WHERE x = 1',
+      );
+      // A misread tag closing inside a later literal would resume scanning
+      // mid-literal and copy its tail out as code.
+      expect(
+        scrubSqlText(`SELECT a$x$ FROM t WHERE p = 'abc$x$ ${secret}' AND q = 1`, lexicon),
+      ).toBe('SELECT a$x$ FROM t WHERE p = ? AND q = 1');
+    }
+  });
+
+  it('every dialect: a $ inside a non-ASCII identifier does not open a dollar-quote', () => {
+    for (const lexicon of Object.values(LEXICONS)) {
+      expect(
+        scrubSqlText(`SELECT café$x$ FROM t WHERE p = 'abc$x$ ${secret}' AND q = 1`, lexicon),
+      ).toBe('SELECT café$x$ FROM t WHERE p = ? AND q = 1');
+    }
+  });
+
+  it('every dialect: a dollar-quote after a non-identifier character still scrubs', () => {
+    for (const lexicon of Object.values(LEXICONS)) {
+      expect(scrubSqlText(`SELECT $x$${secret}$x$,($$${secret}$$) FROM t`, lexicon)).toBe(
+        'SELECT ?,(?) FROM t',
+      );
+      // A number or a $n parameter is not an identifier, so a tag may follow it.
+      expect(scrubSqlText(`WHERE x = $1$a$${secret}$a$ AND y = 1$$${secret}$$`, lexicon)).toBe(
+        'WHERE x = $1? AND y = 1?',
+      );
+      // Nor is the closing tag of a previous dollar-quote.
+      expect(scrubSqlText(`SELECT $a$x$a$$b$${secret}$b$ FROM t`, lexicon)).toBe(
+        'SELECT ?? FROM t',
+      );
+    }
+  });
+
+  it('every dialect: a dollar-quote tag may contain non-ASCII letters', () => {
+    for (const lexicon of Object.values(LEXICONS)) {
+      expect(scrubSqlText(`SELECT $é$${secret}$é$ FROM t`, lexicon)).toBe('SELECT ? FROM t');
+    }
+  });
+
   it('applies the lexicon to masking and identifier unquoting too', () => {
     const sql = `SELECT 1 /* a /* b */ ${secret} */ FROM t WHERE p = 'C:\\' AND n = '${secret}'`;
     expect(maskSqlText(sql, LEXICONS.postgresql)).not.toContain(secret);
