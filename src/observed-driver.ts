@@ -4,12 +4,13 @@ import { ObservedConnection, type ObservedConnectionDeps } from './observed-conn
 import {
   ATTR_DB_NAMESPACE,
   ATTR_DB_SYSTEM,
+  ATTR_ERROR_TYPE,
   ATTR_SERVER_ADDRESS,
   ATTR_SERVER_PORT,
   ATTR_TRANSACTION_OUTCOME,
 } from './otel/attributes.js';
 import { warnLimited } from './otel/diagnostics.js';
-import { recordError, safeEnd } from './otel/spans.js';
+import { errorType, recordError, safeEnd } from './otel/spans.js';
 
 export class ObservedDriver implements Driver {
   readonly #wrappers = new WeakMap<DatabaseConnection, ObservedConnection>();
@@ -44,15 +45,18 @@ export class ObservedDriver implements Driver {
     options?: Parameters<Driver['acquireConnection']>[0],
   ): Promise<DatabaseConnection> {
     const start = performance.now();
-    const connection = await this.inner.acquireConnection(options);
-    const duration = performance.now() - start;
-    if (this.deps.waitTimeHistogram) {
-      try {
-        this.deps.waitTimeHistogram.record(duration / 1000, this.deps.waitTimeAttributes);
-      } catch (error) {
-        warnLimited('failed to record connection wait_time metric', error);
-      }
+    let connection: DatabaseConnection;
+    try {
+      connection = await this.inner.acquireConnection(options);
+    } catch (error) {
+      // A failed wait (pool exhausted, acquire timeout) is usually the
+      // longest one; dropping it would make the histogram look healthier as
+      // the pool degrades. error.type keeps it in its own series.
+      this.recordWaitTime(performance.now() - start, { error });
+      throw error;
     }
+    const duration = performance.now() - start;
+    this.recordWaitTime(duration);
     let wrapper = this.#wrappers.get(connection);
     if (!wrapper) {
       wrapper = new ObservedConnection(connection, this.deps);
@@ -60,6 +64,23 @@ export class ObservedDriver implements Driver {
     }
     wrapper.acquireDurationMs = duration;
     return wrapper;
+  }
+
+  /** Never throws: a hostile error object (throwing `code` getter) or a
+   *  failing exporter must not replace the acquisition's own outcome. The
+   *  error is boxed so that even `throw undefined` counts as a failure. */
+  private recordWaitTime(durationMs: number, failure?: { error: unknown }): void {
+    const histogram = this.deps.waitTimeHistogram;
+    if (!histogram) return;
+    try {
+      // waitTimeAttributes is frozen and shared: copy, never mutate.
+      const attributes = failure
+        ? { ...this.deps.waitTimeAttributes, [ATTR_ERROR_TYPE]: errorType(failure.error) }
+        : this.deps.waitTimeAttributes;
+      histogram.record(durationMs / 1000, attributes);
+    } catch (error) {
+      warnLimited('failed to record connection wait_time metric', error);
+    }
   }
 
   async beginTransaction(
