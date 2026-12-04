@@ -1,0 +1,27 @@
+test/otel/driver.test.ts
+  s_f9cc298db970a3::t_4a411c3a3c58b2 75-127
+test/helpers/fake-dialect.ts
+  s_f9cc298db970a3::t_4a411c3a3c58b2 40-42,55
+README.md
+  s_f9cc298db970a3::t_1a7ecd1901c175 247
+src/observed-driver.ts
+  s_f9cc298db970a3::t_b73f0a762026ee 55,70-72,77-79
+  s_f9cc298db970a3::t_a09a8c258545d3 7,13,48-54,56,58-59,69,73-76,80-83
+  s_f9cc298db970a3::t_102e74b77a56ed 84-85
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d1eb11047e4e8655138a1e7973f56fec79559c87",
+  "prompts": {},
+  "sessions": {
+    "s_f9cc298db970a3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5a60cfb1-86de-42ce-844f-5ed30769c5f1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Carlos Cima <camcima@users.noreply.github.com>"
+    }
+  }
+}
