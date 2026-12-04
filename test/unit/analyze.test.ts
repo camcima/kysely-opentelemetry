@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createAnalyzer } from '../../src/analysis/analyze.js';
+import { createAnalyzer, MAX_ANALYZED_SQL_LENGTH } from '../../src/analysis/analyze.js';
 import { normalizeOptions } from '../../src/options.js';
 import { compile, compileRaw } from '../helpers/compile.js';
 
@@ -122,5 +122,71 @@ describe('createAnalyzer', () => {
     const small = freshAnalyze(compile((db) => db.selectFrom('orders').selectAll()));
     const smallAgain = freshAnalyze(compile((db) => db.selectFrom('orders').selectAll()));
     expect(small.tables).toBe(smallAgain.tables); // small SQL still uses the cache
+  });
+});
+
+/**
+ * Over the cap, the SQL scanner, fingerprint regexes and hash are skipped:
+ * their cost (several passes and allocations per character) would be paid
+ * synchronously on the query path, on every execution, since SQL this large
+ * is never cached. Only fields that stay cheap and correct are derived.
+ */
+describe('oversized SQL', () => {
+  const pad = (prefix: string) => `${prefix}'${'x'.repeat(MAX_ANALYZED_SQL_LENGTH)}'`;
+
+  it('caps analysis at 128 KiB', () => {
+    expect(MAX_ANALYZED_SQL_LENGTH).toBe(128 * 1024);
+  });
+
+  it('keeps AST-derived fields for a builder query but skips text, fingerprint and hash', () => {
+    const ids = Array.from({ length: 20_000 }, (_, i) => i);
+    const cq = compile((db) => db.selectFrom('orders').selectAll().where('id', 'in', ids));
+    expect(cq.sql.length).toBeGreaterThan(MAX_ANALYZED_SQL_LENGTH);
+    const ctx = createAnalyzer(normalizeOptions())(cq);
+    expect(ctx).toMatchObject({
+      operation: 'SELECT',
+      tables: ['orders'],
+      primaryTable: 'orders',
+      summary: 'SELECT orders',
+      fingerprint: '',
+      hash: '',
+      isRaw: false,
+      sanitizationError: true,
+    });
+    expect(ctx.text).toBeUndefined();
+    expect(ctx.parameters).toHaveLength(20_000);
+  });
+
+  it('names a raw query by its first keyword but extracts no tables from it', () => {
+    const ctx = createAnalyzer(normalizeOptions())(
+      compileRaw(pad('WITH c AS (SELECT 1) DELETE FROM orders WHERE note = ')),
+    );
+    expect(ctx).toMatchObject({
+      operation: 'DELETE',
+      tables: [],
+      summary: 'DELETE unknown',
+      fingerprint: '',
+      hash: '',
+      isRaw: true,
+      sanitizationError: true,
+    });
+    expect(ctx.text).toBeUndefined();
+  });
+
+  it('still emits compiled SQL in parameterized mode, truncated as usual', () => {
+    const ctx = createAnalyzer(normalizeOptions({ queryText: 'parameterized' }))(
+      compileRaw(pad('SELECT * FROM t WHERE note = ')),
+    );
+    expect(ctx.text).toBe(pad('SELECT * FROM t WHERE note = ').slice(0, 4096));
+  });
+
+  it('analyzes SQL exactly at the cap normally', () => {
+    const prefix = 'SELECT * FROM orders WHERE note = ';
+    const atCap = `${prefix}'${'x'.repeat(MAX_ANALYZED_SQL_LENGTH - prefix.length - 2)}'`;
+    expect(atCap).toHaveLength(MAX_ANALYZED_SQL_LENGTH);
+    const ctx = createAnalyzer(normalizeOptions())(compileRaw(atCap));
+    expect(ctx.sanitizationError).toBe(false);
+    expect(ctx.fingerprint).toBe('SELECT * FROM orders WHERE note = ?');
+    expect(ctx.tables).toEqual(['orders']);
   });
 });

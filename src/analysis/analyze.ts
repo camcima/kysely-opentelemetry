@@ -34,6 +34,14 @@ const CACHE_SIZE = 10_000;
  *  real memory sink, and re-analysis cost is proportional to the string. */
 const MAX_CACHED_SQL_LENGTH = 32_768;
 
+/** SQL longer than this is not scanned at all: the scanner, fingerprint
+ *  regexes and hash each cost several passes and allocations per character,
+ *  paid synchronously on the query path — and on every execution, since SQL
+ *  this large is never cached. Such a query gets only the fields that stay
+ *  cheap and correct (see analyzeOversized), and is flagged with
+ *  sanitizationError so no text or fingerprint is emitted for it. */
+export const MAX_ANALYZED_SQL_LENGTH = 128 * 1024;
+
 /** Hard memory ceiling for the cache, independent of entry count. The count
  *  limit alone permits ~400MB worst case (10k entries near the per-entry cap);
  *  this bounds it honestly. Typical workloads stay well under it and are
@@ -86,6 +94,8 @@ function analyzeSql(
   lexicon: SqlLexicon,
 ): QueryAnalysis {
   const { sql, query } = compiledQuery;
+  if (sql.length > MAX_ANALYZED_SQL_LENGTH)
+    return analyzeOversized(compiledQuery, options, lexicon);
   const isRaw = query.kind === 'RawNode';
   const operation = operationName(query, sql, lexicon);
   const extraction = options.tables
@@ -126,6 +136,41 @@ function analyzeSql(
     hash,
     isRaw,
     sanitizationError,
+    ...(text !== undefined && { text }),
+  };
+}
+
+/**
+ * Analysis for SQL over MAX_ANALYZED_SQL_LENGTH. A builder query keeps its
+ * AST-derived operation and tables (the walk skips bound values, so its cost
+ * follows query structure, not SQL length). A raw query is named from a
+ * capped prefix: its first keyword precedes the cut, and a construct the cut
+ * splits is blanked (fail closed). Its tables are skipped: a cut could turn
+ * `orders_archive` into a plausible but false `orders_ar`.
+ */
+function analyzeOversized(
+  compiledQuery: CompiledQuery,
+  options: NormalizedOptions,
+  lexicon: SqlLexicon,
+): QueryAnalysis {
+  const { sql, query } = compiledQuery;
+  const isRaw = query.kind === 'RawNode';
+  const operation = operationName(query, sql.slice(0, MAX_ANALYZED_SQL_LENGTH), lexicon);
+  const extraction =
+    options.tables && !isRaw ? extractTables(query) : { tables: [], truncated: false };
+  const { tables } = extraction;
+  Object.freeze(tables);
+  const text = buildQueryText(sql, '', true, options);
+  return {
+    operation,
+    tables,
+    tablesTruncated: extraction.truncated,
+    ...(tables[0] !== undefined && { primaryTable: tables[0] }),
+    summary: summarize(operation, tables),
+    fingerprint: '',
+    hash: '',
+    isRaw,
+    sanitizationError: true,
     ...(text !== undefined && { text }),
   };
 }
