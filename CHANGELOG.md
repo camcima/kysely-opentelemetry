@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.2.4](https://github.com/camcima/kysely-opentelemetry/compare/v0.2.3...v0.2.4) (2026-12-04)
+
+### Bug Fixes
+
+* don't open a dollar-quote inside an identifier ([affdfb6](https://github.com/camcima/kysely-opentelemetry/commit/affdfb6948377dd1b41c37da3e4aca295d7ec4aa))
+* never let a non-boolean option turn on error-text capture ([72d6f9a](https://github.com/camcima/kysely-opentelemetry/commit/72d6f9a804453ef691f89a250f483ccc46dbf8ce))
+* record connection wait_time when acquisition fails ([e61c410](https://github.com/camcima/kysely-opentelemetry/commit/e61c4105371bc6ccfd38a8f6abb1cf27db8339ea))
+* scrub string literals inside [...] on PostgreSQL and MySQL ([f7a9155](https://github.com/camcima/kysely-opentelemetry/commit/f7a9155098bbe0636ac352fe5318397d1290dffa))
+* skip SQL text analysis above 128 KiB ([7066180](https://github.com/camcima/kysely-opentelemetry/commit/7066180cadfb29d8272906fba45e28b3a4d8d14b))
+
 ## [0.2.3](https://github.com/camcima/kysely-opentelemetry/compare/v0.2.2...v0.2.3) (2026-11-25)
 
 ### Bug Fixes
