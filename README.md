@@ -165,6 +165,8 @@ All options are optional; every default is production-safe as shipped.
 | `tracerProvider`      | `TracerProvider`                          | global registry | Route spans through this provider instead of the global `@opentelemetry/api` registry.                                                                                                                                                                                                                                 |
 | `meterProvider`       | `MeterProvider`                           | global registry | Route the duration metric through this provider instead of the global registry.                                                                                                                                                                                                                                        |
 
+Boolean options must be real booleans. Any other value, such as the string `"false"` read from an environment variable or JSON config, is ignored with a capped `diag.warn`: `recordExceptions` and `recordErrorMessages` then fall back to `false`, so a misconfiguration can never turn on error-text capture, and every other option falls back to its default. `null` counts as unset.
+
 ### The `attributes` hook
 
 ```ts
