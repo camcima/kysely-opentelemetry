@@ -72,6 +72,59 @@ describe('ObservedDriver connection wrapping', () => {
     const point = metric!.dataPoints[0] as any;
     expect(point.value.count).toBe(1);
     expect(point.attributes['db.client.connection.pool.name']).toBe('db.internal:5432');
+    expect(point.attributes['error.type']).toBeUndefined();
+  });
+
+  it('records wait_time with error.type when acquisition fails, rethrowing the error unchanged', async () => {
+    // Pool exhaustion is what the metric exists to show; a failed (often the
+    // longest) wait must not vanish from the distribution.
+    const { driver, fakeDriver } = makeDriver({ serverAddress: 'db.internal' });
+    const timeout = Object.assign(new Error('Knex: Timeout acquiring a connection'), {
+      code: 'ETIMEDOUT',
+    });
+    fakeDriver.acquireDelayMs = 15;
+    fakeDriver.acquireError = timeout;
+    await expect(driver.acquireConnection()).rejects.toBe(timeout);
+    const metric = await otel.findMetric('db.client.connection.wait_time');
+    expect(metric).toBeDefined();
+    const point = metric!.dataPoints[0] as any;
+    expect(point.value.count).toBe(1);
+    expect(point.value.sum).toBeGreaterThanOrEqual(0.01);
+    expect(point.attributes).toEqual({
+      'db.system.name': 'postgresql',
+      'db.client.connection.pool.name': 'db.internal',
+      'error.type': 'ETIMEDOUT',
+    });
+  });
+
+  it('keeps failed and successful waits in separate series', async () => {
+    const { driver, fakeDriver } = makeDriver();
+    await driver.acquireConnection();
+    fakeDriver.acquireError = new TypeError('pool destroyed');
+    await expect(driver.acquireConnection()).rejects.toThrow('pool destroyed');
+    const metric = await otel.findMetric('db.client.connection.wait_time');
+    const types = metric!.dataPoints.map((p: any) => p.attributes['error.type']).sort();
+    expect(types).toEqual(['TypeError', undefined]);
+  });
+
+  it('still rethrows the original acquire error when error.type cannot be read', async () => {
+    const { driver, fakeDriver } = makeDriver();
+    const hostile = new Error('boom');
+    Object.defineProperty(hostile, 'code', {
+      get() {
+        throw new Error('hostile getter');
+      },
+    });
+    fakeDriver.acquireError = hostile;
+    await expect(driver.acquireConnection()).rejects.toBe(hostile);
+  });
+
+  it('rethrows a failed acquire unchanged when metrics are disabled', async () => {
+    const { driver, fakeDriver } = makeDriver({ metrics: false });
+    const error = new Error('pool exhausted');
+    fakeDriver.acquireError = error;
+    await expect(driver.acquireConnection()).rejects.toBe(error);
+    expect(await otel.findMetric('db.client.connection.wait_time')).toBeUndefined();
   });
 
   it('records no wait_time metric when metrics are disabled', async () => {

@@ -37,6 +37,9 @@ export class FakeDriver implements Driver {
   readonly calls: string[] = [];
   /** Artificial delay for acquireConnection, for pool-timing tests. */
   acquireDelayMs = 0;
+  /** When set, acquireConnection rejects with it after the delay (pool
+   *  exhaustion / acquire timeout). */
+  acquireError: unknown = undefined;
 
   constructor(script: QueryScript) {
     this.connection = new FakeConnection(script);
@@ -49,6 +52,7 @@ export class FakeDriver implements Driver {
   async acquireConnection(): Promise<DatabaseConnection> {
     this.calls.push('acquire');
     if (this.acquireDelayMs > 0) await new Promise((r) => setTimeout(r, this.acquireDelayMs));
+    if (this.acquireError !== undefined) throw this.acquireError;
     return this.connection;
   }
 
