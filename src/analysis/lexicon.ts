@@ -31,6 +31,18 @@ export interface SqlLexicon {
   /** `#` starts a line comment (MySQL). Elsewhere it is an operator or a
    *  temp-table prefix, so it must not be stripped. */
   readonly hashComments: boolean;
+  /**
+   * What `[...]` delimits:
+   * - `identifier`: a quoted identifier (SQL Server, SQLite), `]]` escaping
+   *   `]`; kept verbatim like `"..."`.
+   * - `none`: nothing. `[` is an operator (Postgres array constructors and
+   *   subscripts, `prefs['key']`), so its contents are ordinary code whose
+   *   string literals must be scrubbed.
+   * - `opaque`: could be either, so the whole region is treated like a
+   *   literal: never copied out verbatim. Only a simple bare name inside it
+   *   is still unquoted for table extraction.
+   */
+  readonly brackets: 'identifier' | 'none' | 'opaque';
 }
 
 export const LEXICONS = {
@@ -39,34 +51,41 @@ export const LEXICONS = {
     nestedBlockComments: true,
     hashComments: false,
     doubleQuote: 'identifier',
+    brackets: 'none',
   },
   mysql: {
     backslash: 'escape',
     nestedBlockComments: false,
     hashComments: true,
     doubleQuote: 'string',
+    brackets: 'none',
   },
   sqlite: {
     backslash: 'literal',
     nestedBlockComments: false,
     hashComments: false,
     doubleQuote: 'identifier',
+    brackets: 'identifier',
   },
   mssql: {
     backslash: 'literal',
     nestedBlockComments: true,
     hashComments: false,
     doubleQuote: 'identifier',
+    brackets: 'identifier',
   },
   /** Fail closed on every axis where that costs nothing: each choice can only
    *  blank more text. Double quotes stay identifiers (the SQL standard), since
    *  scrubbing them would break fingerprints and table extraction for every
-   *  unrecognized standard-SQL database. */
+   *  unrecognized standard-SQL database. Brackets are opaque: keeping them
+   *  verbatim would leak a Postgres subscript's literals, and ignoring them
+   *  would misread a quote inside a T-SQL identifier as a string start. */
   unknown: {
     backslash: 'ambiguous',
     nestedBlockComments: true,
     hashComments: true,
     doubleQuote: 'identifier',
+    brackets: 'opaque',
   },
 } as const satisfies Record<string, SqlLexicon>;
 

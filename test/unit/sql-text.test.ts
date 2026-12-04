@@ -202,9 +202,8 @@ describe('scrubSqlText', () => {
   });
 
   it('preserves quoted identifiers verbatim', () => {
-    expect(scrubSqlText('SELECT "a--b", `c--d`, [e--f] FROM t')).toBe(
-      'SELECT "a--b", `c--d`, [e--f] FROM t',
-    );
+    expect(scrubSqlText('SELECT "a--b", `c--d` FROM t')).toBe('SELECT "a--b", `c--d` FROM t');
+    expect(scrubSqlText('SELECT [e--f] FROM t', LEXICONS.mssql)).toBe('SELECT [e--f] FROM t');
   });
 
   it('blanks an unterminated block comment to end of input', () => {
@@ -304,6 +303,55 @@ describe('dialect lexicons', () => {
     for (const lexicon of [LEXICONS.postgresql, LEXICONS.sqlite, LEXICONS.mssql]) {
       expect(scrubSqlText('SELECT a # b FROM #tmp', lexicon)).toBe('SELECT a # b FROM #tmp');
     }
+  });
+
+  it('mssql and sqlite: [...] is a quoted identifier, kept verbatim', () => {
+    for (const lexicon of [LEXICONS.mssql, LEXICONS.sqlite]) {
+      expect(scrubSqlText("SELECT [it's] FROM t WHERE a = 'x'", lexicon)).toBe(
+        "SELECT [it's] FROM t WHERE a = ?",
+      );
+    }
+  });
+
+  it('postgres and mysql: [ is an operator, so literals inside brackets are scrubbed', () => {
+    for (const lexicon of [LEXICONS.postgresql, LEXICONS.mysql]) {
+      expect(scrubSqlText(`SELECT (ARRAY['${secret}','b'])[1] FROM t`, lexicon)).toBe(
+        'SELECT (ARRAY[?,?])[1] FROM t',
+      );
+      expect(scrubSqlText(`SELECT * FROM u WHERE prefs['${secret}'] = $1`, lexicon)).toBe(
+        'SELECT * FROM u WHERE prefs[?] = $1',
+      );
+    }
+  });
+
+  it('postgres: nested array brackets do not blank the rest of the query', () => {
+    expect(scrubSqlText('SELECT ARRAY[ARRAY[1,2]], a[b[1]] FROM t', LEXICONS.postgresql)).toBe(
+      'SELECT ARRAY[ARRAY[1,2]], a[b[1]] FROM t',
+    );
+  });
+
+  it('unknown: a [...] region is never copied out verbatim (fail closed)', () => {
+    // It might be a T-SQL identifier or a Postgres subscript holding a literal;
+    // replacing it whole is safe under either reading.
+    expect(scrubSqlText('SELECT [order status], a[i + 1] FROM t', LEXICONS.unknown)).toBe(
+      'SELECT ?, a? FROM t',
+    );
+    // A quote inside the region leaves its end ambiguous: under the subscript
+    // reading, the `]` in `[']` is inside a string, and the quotes after it
+    // pair differently. Nothing after the region survives.
+    for (const sql of [
+      `SELECT ARRAY[']', '${secret}'] FROM t`,
+      `SELECT (ARRAY['${secret}'])[1] FROM t`,
+      `SELECT [it's] FROM t WHERE a = '${secret}'`,
+    ]) {
+      const out = scrubSqlText(sql, LEXICONS.unknown);
+      expect(out).not.toContain(secret);
+      expect(out).not.toContain('FROM');
+    }
+    // Table extraction can still read a simple bracketed name.
+    expect(maskSqlTextUnquotingIdentifiers('SELECT * FROM [orders]', LEXICONS.unknown)).toBe(
+      'SELECT * FROM orders',
+    );
   });
 
   it('applies the lexicon to masking and identifier unquoting too', () => {
