@@ -27,7 +27,9 @@ import { LEXICONS, type SqlLexicon } from './lexicon.js';
  * every mode, so a comment (or anything else) trailing an unterminated
  * string, identifier, or dollar-quote can never leak through.
  */
-const DOLLAR_TAG = /^\$([A-Za-z_][A-Za-z0-9_]*)?\$/;
+// Postgres tags follow unquoted-identifier rules (minus `$`), and every
+// non-ASCII character counts as a letter there.
+const DOLLAR_TAG = /^\$([A-Za-z_\u0080-\uffff][A-Za-z0-9_\u0080-\uffff]*)?\$/;
 
 /** One bare SQL name: what a quoted identifier must contain to be unquoted. */
 const SIMPLE_IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_$]*$/;
@@ -47,6 +49,11 @@ type RegionAction = 'blank' | 'keep' | 'unquote' | 'placeholder';
 type BackslashMode = 'escape' | 'literal' | 'ambiguous';
 
 const WORD_CHAR = /[A-Za-z0-9_$]/;
+
+/** Characters an unquoted identifier may contain, and start with. Postgres
+ *  treats every non-ASCII character as a letter. */
+const IDENT_CHAR = /[A-Za-z0-9_$\u0080-\uffff]/;
+const IDENT_START = /[A-Za-z_\u0080-\uffff]/;
 
 /** Inside an opaque `[...]` region, characters that could open a string or a
  *  nested region under the subscript reading. */
@@ -105,10 +112,21 @@ function transformSql(
       ? lexicon.backslash
       : 'literal';
   const out: string[] = [];
+  // Where the run of identifier characters ending just before `i` starts, or
+  // -1 if there is none. Only plain code extends a run; any region ends it.
+  let runStart = -1;
   let i = 0;
   while (i < sql.length) {
+    const start = i;
     const ch = sql[i]!;
     const next = sql[i + 1];
+    // `$` is legal inside identifiers (a$b$c, café$x) on every supported
+    // database, and Postgres never opens a dollar-quote inside one. After a
+    // number or a $n parameter (1$$...$$, $1$a$...$a$) it still can.
+    const dollarTag =
+      ch === '$' && !(runStart !== -1 && IDENT_START.test(sql[runStart]!))
+        ? DOLLAR_TAG.exec(sql.slice(i))?.[0]
+        : undefined;
     if (ch === '-' && next === '-') {
       i = emit(sql, out, i, sql.indexOf('\n', i + 2), actionFor('comment'));
     } else if (ch === '#' && lexicon.hashComments) {
@@ -145,19 +163,16 @@ function transformSql(
       const ambiguous =
         region === 'opaque' && close !== -1 && AMBIGUOUS_IN_BRACKETS.test(sql.slice(i + 1, close));
       i = emit(sql, out, i, close === -1 || ambiguous ? -1 : close + 1, actionFor(region));
-    } else if (ch === '$') {
-      const tag = DOLLAR_TAG.exec(sql.slice(i))?.[0];
-      if (tag) {
-        const close = sql.indexOf(tag, i + tag.length);
-        i = emit(sql, out, i, close === -1 ? -1 : close + tag.length, actionFor('string'));
-      } else {
-        out.push(ch);
-        i += 1;
-      }
+    } else if (dollarTag) {
+      const close = sql.indexOf(dollarTag, i + dollarTag.length);
+      i = emit(sql, out, i, close === -1 ? -1 : close + dollarTag.length, actionFor('string'));
     } else {
       out.push(ch);
       i += 1;
+      runStart = !IDENT_CHAR.test(ch) ? -1 : runStart === -1 ? start : runStart;
+      continue;
     }
+    runStart = -1;
   }
   return out.join('');
 }
