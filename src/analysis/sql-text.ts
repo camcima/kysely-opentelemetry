@@ -9,16 +9,17 @@ import { LEXICONS, type SqlLexicon } from './lexicon.js';
  *
  * Masked constructs: `-- line` comments, slash-star block comments, `'...'`
  * string literals (`''` doubling), `"..."` and `` `...` `` quoted
- * identifiers, `[...]` bracket identifiers, and `$tag$...$tag$`
- * dollar-quoted strings. Syntax that differs per database — backslash
- * escapes in strings, Postgres `E'...'` strings, nested block comments, and
- * MySQL `#` comments — follows the given SqlLexicon; the default is the
+ * identifiers, and `$tag$...$tag$` dollar-quoted strings. Syntax that
+ * differs per database — backslash escapes in strings, Postgres `E'...'`
+ * strings, nested block comments, MySQL `#` comments, and what `[...]`
+ * delimits — follows the given SqlLexicon; the default is the
  * fail-closed unknown lexicon. An unterminated construct is always blanked to
  * the end of the input — conservative and fail-closed: better to see less
  * than to misread (or leak) whatever follows.
  *
  * `scrubSqlText` shares the same scanner but blanks only comments, replaces
- * each string literal with `?`, and keeps identifiers and code verbatim.
+ * each string literal (and opaque bracket region) with `?`, and keeps
+ * identifiers and code verbatim.
  * `maskSqlTextUnquotingIdentifiers` blanks comments and strings but replaces
  * a quoted identifier holding one simple name with that bare name (dropping
  * the quotes), so the raw-SQL table scanner can see `FROM "orders"`; it does
@@ -36,7 +37,9 @@ const SIMPLE_IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_$]*$/;
  *  Identifiers with these names stay blanked instead of unquoted. */
 const TABLE_CLAUSE_KEYWORDS = new Set(['from', 'join', 'into', 'update', 'only', 'truncate']);
 
-type SqlRegion = 'comment' | 'string' | 'identifier';
+/** `opaque`: a `[...]` region under a lexicon that cannot tell whether it is
+ *  an identifier or code (see SqlLexicon.brackets). */
+type SqlRegion = 'comment' | 'string' | 'identifier' | 'opaque';
 
 type RegionAction = 'blank' | 'keep' | 'unquote' | 'placeholder';
 
@@ -44,6 +47,10 @@ type RegionAction = 'blank' | 'keep' | 'unquote' | 'placeholder';
 type BackslashMode = 'escape' | 'literal' | 'ambiguous';
 
 const WORD_CHAR = /[A-Za-z0-9_$]/;
+
+/** Inside an opaque `[...]` region, characters that could open a string or a
+ *  nested region under the subscript reading. */
+const AMBIGUOUS_IN_BRACKETS = /['"`$[]/;
 
 export function maskSqlText(sql: string, lexicon: SqlLexicon = LEXICONS.unknown): string {
   return transformSql(sql, lexicon, () => 'blank');
@@ -58,7 +65,11 @@ export function maskSqlText(sql: string, lexicon: SqlLexicon = LEXICONS.unknown)
  *  leak through. */
 export function scrubSqlText(sql: string, lexicon: SqlLexicon = LEXICONS.unknown): string {
   return transformSql(sql, lexicon, (region) =>
-    region === 'comment' ? 'blank' : region === 'string' ? 'placeholder' : 'keep',
+    region === 'comment'
+      ? 'blank'
+      : region === 'string' || region === 'opaque'
+        ? 'placeholder'
+        : 'keep',
   );
 }
 
@@ -73,8 +84,14 @@ export function maskSqlTextUnquotingIdentifiers(
   sql: string,
   lexicon: SqlLexicon = LEXICONS.unknown,
 ): string {
+  // An opaque bracket region is unquoted too: only a lone simple name is
+  // ever emitted, and that is a name, never a literal.
   return transformSql(sql, lexicon, (region) =>
-    region === 'identifier' ? 'unquote' : region === 'string' ? 'placeholder' : 'blank',
+    region === 'identifier' || region === 'opaque'
+      ? 'unquote'
+      : region === 'string'
+        ? 'placeholder'
+        : 'blank',
   );
 }
 
@@ -117,11 +134,17 @@ function transformSql(
       i = emitQuoted(sql, out, i, i, stringBackslash, actionFor('string'));
     } else if (ch === '"' || ch === '`') {
       i = emitQuoted(sql, out, i, i, 'literal', actionFor('identifier'));
-    } else if (ch === '[') {
+    } else if (ch === '[' && lexicon.brackets !== 'none') {
       // MSSQL escapes ']' inside a bracket identifier by doubling it.
       let close = sql.indexOf(']', i + 1);
       while (close !== -1 && sql[close + 1] === ']') close = sql.indexOf(']', close + 2);
-      i = emit(sql, out, i, close === -1 ? -1 : close + 1, actionFor('identifier'));
+      const region = lexicon.brackets === 'identifier' ? 'identifier' : 'opaque';
+      // Opaque: if the region holds a quote, `$` or `[`, the `]` it ends at
+      // may sit inside a string or nested subscript under the other reading,
+      // and the quotes after it would pair differently. Fail closed.
+      const ambiguous =
+        region === 'opaque' && close !== -1 && AMBIGUOUS_IN_BRACKETS.test(sql.slice(i + 1, close));
+      i = emit(sql, out, i, close === -1 || ambiguous ? -1 : close + 1, actionFor(region));
     } else if (ch === '$') {
       const tag = DOLLAR_TAG.exec(sql.slice(i))?.[0];
       if (tag) {

@@ -251,4 +251,13 @@ describe('extractTablesFromRawSql', () => {
   it('does not emit a fragment of a bracket identifier containing ]] escapes', () => {
     expect(extractTablesFromRawSql('SELECT * FROM [a]]b] WHERE x = 1').tables).toEqual([]);
   });
+
+  it('postgres: nested array brackets do not hide the tables that follow', () => {
+    expect(
+      extractTablesFromRawSql(
+        'SELECT ARRAY[ARRAY[1,2]] FROM orders WHERE id = $1',
+        LEXICONS.postgresql,
+      ).tables,
+    ).toEqual(['orders']);
+  });
 });
