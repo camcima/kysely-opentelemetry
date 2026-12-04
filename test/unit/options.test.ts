@@ -100,6 +100,80 @@ describe('queryText validation', () => {
   });
 });
 
+/**
+ * Boolean options plumbed from env/JSON config arrive as strings or numbers.
+ * Bare truthiness would turn "false" into true, re-enabling the error-capture
+ * controls a strict no-value-capture posture depends on.
+ */
+describe('boolean option validation', () => {
+  const warned = (spy: { mock: { calls: unknown[][] } }, option: string) =>
+    spy.mock.calls.some(([msg]) => String(msg).includes(option));
+
+  it('falls back to false for a non-boolean error-capture option, warning through diag', () => {
+    const spy = vi.spyOn(diag, 'warn').mockImplementation(() => {});
+    for (const value of ['false', 'true', 0, 1, {}]) {
+      const opts = normalizeOptions({
+        recordExceptions: value as never,
+        recordErrorMessages: value as never,
+      });
+      expect(opts.recordExceptions).toBe(false);
+      expect(opts.recordErrorMessages).toBe(false);
+    }
+    expect(warned(spy, 'recordExceptions')).toBe(true);
+    expect(warned(spy, 'recordErrorMessages')).toBe(true);
+    spy.mockRestore();
+  });
+
+  it('falls back to the default for the other non-boolean toggles, warning through diag', () => {
+    const spy = vi.spyOn(diag, 'warn').mockImplementation(() => {});
+    const options = [
+      'enabled',
+      'fingerprint',
+      'summary',
+      'tables',
+      'hash',
+      'transactions',
+    ] as const;
+    const opts = normalizeOptions(Object.fromEntries(options.map((o) => [o, 'false'])));
+    for (const option of options) {
+      expect(opts[option]).toBe(true);
+      expect(warned(spy, option)).toBe(true);
+    }
+    spy.mockRestore();
+  });
+
+  it('keeps real booleans, and treats null like undefined without warning', () => {
+    const spy = vi.spyOn(diag, 'warn').mockImplementation(() => {});
+    expect(normalizeOptions({ recordExceptions: false, hash: false })).toMatchObject({
+      recordExceptions: false,
+      hash: false,
+    });
+    expect(normalizeOptions({ recordErrorMessages: null as never }).recordErrorMessages).toBe(true);
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
+  });
+
+  it('never lets a falsy non-boolean metrics value turn histograms on silently', () => {
+    const spy = vi.spyOn(diag, 'warn').mockImplementation(() => {});
+    // Metrics carry no query values, so like the other toggles they fall back
+    // to the default, but loudly.
+    for (const value of [0, '', 'false']) {
+      expect(normalizeOptions({ metrics: value as never }).metrics).toEqual({
+        operationDuration: true,
+        connectionWaitTime: true,
+      });
+    }
+    expect(warned(spy, 'metrics')).toBe(true);
+    // Per-metric values are validated the same way.
+    expect(normalizeOptions({ metrics: { operationDuration: 'false' as never } }).metrics).toEqual({
+      operationDuration: true,
+      connectionWaitTime: true,
+    });
+    expect(warned(spy, 'operationDuration')).toBe(true);
+    spy.mockRestore();
+  });
+});
+
 describe('maxQueryTextLength validation', () => {
   it('accepts valid values, truncating fractions', () => {
     expect(normalizeOptions({ maxQueryTextLength: 0 }).maxQueryTextLength).toBe(0);

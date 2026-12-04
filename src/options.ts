@@ -113,9 +113,41 @@ function normalizeMaxQueryTextLength(value: number | undefined): number {
   return Math.trunc(value);
 }
 
+/** Warning per boolean option. Static literals: warnLimited keys its rate
+ *  limit on the context string, so it must never be built dynamically. */
+const INVALID_BOOLEAN = {
+  enabled: 'invalid enabled option (expected a boolean); using true',
+  fingerprint: 'invalid fingerprint option (expected a boolean); using true',
+  summary: 'invalid summary option (expected a boolean); using true',
+  tables: 'invalid tables option (expected a boolean); using true',
+  hash: 'invalid hash option (expected a boolean); using true',
+  transactions: 'invalid transactions option (expected a boolean); using true',
+  recordExceptions: 'invalid recordExceptions option (expected a boolean); using false',
+  recordErrorMessages: 'invalid recordErrorMessages option (expected a boolean); using false',
+  operationDuration: 'invalid metrics.operationDuration option (expected a boolean); using true',
+  connectionWaitTime: 'invalid metrics.connectionWaitTime option (expected a boolean); using true',
+} as const;
+
+/** Bare truthiness would read the string "false" (env/JSON config) as true.
+ *  An absent value (undefined or null) takes the default silently; anything
+ *  else that is not a boolean warns and takes `invalid`, which the two
+ *  error-capture options set to false: they gate driver error text, which
+ *  can echo submitted values, so a misconfiguration must not enable them. */
+function normalizeBoolean(
+  value: unknown,
+  option: keyof typeof INVALID_BOOLEAN,
+  defaultValue: boolean,
+  invalid: boolean = defaultValue,
+): boolean {
+  if (typeof value === 'boolean') return value;
+  if (value == null) return defaultValue;
+  warnLimited(INVALID_BOOLEAN[option], value);
+  return invalid;
+}
+
 export function normalizeOptions(options: KyselyOtelOptions = {}): NormalizedOptions {
   return {
-    enabled: options.enabled ?? true,
+    enabled: normalizeBoolean(options.enabled, 'enabled', true),
     ...(options.dbSystem !== undefined && { dbSystem: options.dbSystem }),
     ...(options.namespace !== undefined && { namespace: options.namespace }),
     ...(options.serverAddress !== undefined && { serverAddress: options.serverAddress }),
@@ -123,14 +155,19 @@ export function normalizeOptions(options: KyselyOtelOptions = {}): NormalizedOpt
     ...(options.poolName !== undefined && { poolName: options.poolName }),
     queryText: normalizeQueryText(options.queryText),
     maxQueryTextLength: normalizeMaxQueryTextLength(options.maxQueryTextLength),
-    fingerprint: options.fingerprint ?? true,
-    summary: options.summary ?? true,
-    tables: options.tables ?? true,
-    hash: options.hash ?? true,
-    metrics: normalizeMetrics(options.metrics ?? true),
-    transactions: options.transactions ?? true,
-    recordExceptions: options.recordExceptions ?? true,
-    recordErrorMessages: options.recordErrorMessages ?? true,
+    fingerprint: normalizeBoolean(options.fingerprint, 'fingerprint', true),
+    summary: normalizeBoolean(options.summary, 'summary', true),
+    tables: normalizeBoolean(options.tables, 'tables', true),
+    hash: normalizeBoolean(options.hash, 'hash', true),
+    metrics: normalizeMetrics(options.metrics),
+    transactions: normalizeBoolean(options.transactions, 'transactions', true),
+    recordExceptions: normalizeBoolean(options.recordExceptions, 'recordExceptions', true, false),
+    recordErrorMessages: normalizeBoolean(
+      options.recordErrorMessages,
+      'recordErrorMessages',
+      true,
+      false,
+    ),
     ...(options.shouldObserve !== undefined && { shouldObserve: options.shouldObserve }),
     ...(options.attributes !== undefined && { attributes: options.attributes }),
     ...(options.redact !== undefined && { redact: options.redact }),
@@ -139,12 +176,21 @@ export function normalizeOptions(options: KyselyOtelOptions = {}): NormalizedOpt
   };
 }
 
-function normalizeMetrics(metrics: boolean | MetricsOptions): Readonly<Required<MetricsOptions>> {
+/** `typeof metrics === 'object'` alone would send 0 or '' (a plain-JS
+ *  caller's "off") down the per-metric branch, where both histograms default
+ *  on silently. Only a real object takes that branch. */
+function normalizeMetrics(
+  metrics: boolean | MetricsOptions | undefined,
+): Readonly<Required<MetricsOptions>> {
   if (typeof metrics === 'boolean') {
     return { operationDuration: metrics, connectionWaitTime: metrics };
   }
+  if (metrics != null && typeof metrics !== 'object') {
+    warnLimited('invalid metrics option (expected a boolean or an object); using true', metrics);
+  }
+  const perMetric: MetricsOptions = metrics != null && typeof metrics === 'object' ? metrics : {};
   return {
-    operationDuration: metrics.operationDuration ?? true,
-    connectionWaitTime: metrics.connectionWaitTime ?? true,
+    operationDuration: normalizeBoolean(perMetric.operationDuration, 'operationDuration', true),
+    connectionWaitTime: normalizeBoolean(perMetric.connectionWaitTime, 'connectionWaitTime', true),
   };
 }
