@@ -1,0 +1,23 @@
+test/unit/tables.test.ts
+  s_f9cc298db970a3::t_43fbe81c536bfa 255-262
+test/unit/sql-text.test.ts
+  s_f9cc298db970a3::t_af244582437d2c 348-371
+src/analysis/sql-text.ts
+  s_f9cc298db970a3::t_e1d8bdcbee225b 139-142
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "12ed73fe99b9cebbad867780569e15f8ef98889e",
+  "prompts": {},
+  "sessions": {
+    "s_f9cc298db970a3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5a60cfb1-86de-42ce-844f-5ed30769c5f1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Carlos Cima <camcima@users.noreply.github.com>"
+    }
+  }
+}
