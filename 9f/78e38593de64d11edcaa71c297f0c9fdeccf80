@@ -1,0 +1,32 @@
+src/analysis/sql-text.ts
+  s_f9cc298db970a3::t_749ee42f3ab457 51-54,142-147
+  s_f9cc298db970a3::t_d5fb0eb894931f 12-15,21-22,40-42,68-72,87-88,90-94,137,141
+README.md
+  s_f9cc298db970a3::t_749ee42f3ab457 313
+src/analysis/lexicon.ts
+  s_f9cc298db970a3::t_b751a472beefc5 54,61,68,75,80-82,88
+  s_f9cc298db970a3::t_126bf9d4ff4133 34-45
+test/unit/sql-text.test.ts
+  s_f9cc298db970a3::t_d575f76df155f2 308-335,338,351-356
+  s_f9cc298db970a3::t_22962470dd4ab3 205-206
+  s_f9cc298db970a3::t_749ee42f3ab457 336-337,339-350
+test/unit/tables.test.ts
+  s_f9cc298db970a3::t_8b0d95225a948a 257-260
+  s_f9cc298db970a3::t_7c3c6fb7fe8a18 254-256,261-262
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9f78e38593de64d11edcaa71c297f0c9fdeccf80",
+  "prompts": {},
+  "sessions": {
+    "s_f9cc298db970a3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5a60cfb1-86de-42ce-844f-5ed30769c5f1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": null
+    }
+  }
+}
