@@ -32,3 +32,8 @@ allowBuilds:
 # advisory or reason, and dated:
 # overrides:
 #   "parent>child": "^1.2.3" # GHSA-xxxx-xxxx-xxxx, 2026-12-09
+
+overrides:
+  # GHSA-3g3m-2fjr-6pw4, GHSA-c6wh-w8c3-cv3g, GHSA-c859-jr93-m5j4, GHSA-g3hv-75wg-m249; added 2026-12-10;
+  # remove when testcontainers moves to archiver 8 or archiver-utils takes glob >=14
+  'archiver-utils>glob': '14.0.7'

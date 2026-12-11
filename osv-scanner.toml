@@ -15,23 +15,3 @@
 # id = "GHSA-xxxx-xxxx-xxxx"
 # ignoreUntil = 2027-02-28
 # reason = "dev-only via <chain>; fix only in <version>, which <dependent> cannot take yet"
-
-[[IgnoredVulns]]
-id = "GHSA-3g3m-2fjr-6pw4"
-ignoreUntil = 2027-03-10
-reason = "glob@10.5.0, dev-only via testcontainers > archiver > archiver-utils, which pins glob ^10 (and glob 10 pins minimatch ^9), used only by the integration tests; fixed only in glob 13.0.7, outside archiver-utils' range, and no archiver-utils release takes it yet. Not exploitable: the tests glob fixed patterns and never use AbortSignal"
-
-[[IgnoredVulns]]
-id = "GHSA-c6wh-w8c3-cv3g"
-ignoreUntil = 2027-03-10
-reason = "glob@10.5.0, dev-only via testcontainers > archiver > archiver-utils, which pins glob ^10 (and glob 10 pins minimatch ^9), used only by the integration tests; fixed only in glob 14.0.6, outside archiver-utils' range. Not exploitable: no absolute ignore patterns, no braces in cwd/root"
-
-[[IgnoredVulns]]
-id = "GHSA-c859-jr93-m5j4"
-ignoreUntil = 2027-03-10
-reason = "minimatch@9.0.9, dev-only via testcontainers > archiver > archiver-utils, which pins glob ^10 (and glob 10 pins minimatch ^9), used only by the integration tests; fixed only in minimatch 11.0.8, which glob 10 cannot take. minimatch.escape() is not called"
-
-[[IgnoredVulns]]
-id = "GHSA-g3hv-75wg-m249"
-ignoreUntil = 2027-03-10
-reason = "minimatch@9.0.9, dev-only via testcontainers > archiver > archiver-utils, which pins glob ^10 (and glob 10 pins minimatch ^9), used only by the integration tests; fixed only in minimatch 11.0.1, which glob 10 cannot take. Patterns are fixed strings from the tests, never untrusted input"
