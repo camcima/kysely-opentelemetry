@@ -22,10 +22,11 @@ updates:
       - dependency-name: '@types/node'
         update-types:
           - version-update:semver-major
-      # Hold TypeScript on 6.x: typescript-eslint refuses to load against the
-      # TS 7 API and fails the `lint` step. Exit: drop this once
-      # typescript-eslint ships TS >=7.1 support
-      # (typescript-eslint/typescript-eslint#10940).
+      # Hold TypeScript on 6.x: TypeScript 7 has no compiler API, which
+      # tsup's DTS build (rollup-plugin-dts) needs ("requires the TypeScript
+      # compiler API"). The type-aware oxlint rules run on TS 7 regardless.
+      # Exit: drop this once the d.ts build no longer needs the compiler API
+      # (tsup or rollup-plugin-dts support TS 7, or a switch of build tool).
       - dependency-name: typescript
         update-types:
           - version-update:semver-major
