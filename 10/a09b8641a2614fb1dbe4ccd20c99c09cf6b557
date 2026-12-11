@@ -1,0 +1,19 @@
+.github/dependabot.yml
+  s_3ba5b4e6c24bc7::t_0a2917994222bf 25-29
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "10a09b8641a2614fb1dbe4ccd20c99c09cf6b557",
+  "prompts": {},
+  "sessions": {
+    "s_3ba5b4e6c24bc7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "026b10e8-86f9-483c-a437-b1eb201e8c28",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Carlos Cima <camcima@users.noreply.github.com>"
+    }
+  }
+}
