@@ -1,46 +1,100 @@
 version: 2
+
 updates:
   - package-ecosystem: npm
     directory: /
     schedule:
       interval: weekly
     open-pull-requests-limit: 10
-    groups:
-      dev-dependencies:
-        dependency-type: development
-      production-dependencies:
-        dependency-type: production
+    # Wait 7 days after a release before opening an update PR, matching the
+    # pnpm minimumReleaseAge, so freshly published (possibly compromised)
+    # versions have time to be caught before we pull them in.
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: 'chore(deps)'
+    # Every ignore entry needs a comment with the reason AND the exit condition.
     ignore:
-      # Hold TypeScript on 6.x: typescript-eslint refuses to load against the
-      # TS 7 API and fails the `quality` job. Drop this once typescript-eslint
-      # ships TS >=7.1 support (typescript-eslint/typescript-eslint#10940).
-      - dependency-name: typescript
-        update-types: ['version-update:semver-major']
-      # Keep @types/node on its current major; bump majors deliberately.
+      # Majors only: @types/node majors track Node.js majors, so moving to a
+      # new one is a deliberate decision rather than a weekly bump. Minor and
+      # patch updates within the current major still flow through. Lift this
+      # entry when the repo's minimum supported Node major moves.
       - dependency-name: '@types/node'
-        update-types: ['version-update:semver-major']
+        update-types:
+          - version-update:semver-major
+      # Hold TypeScript on 6.x: typescript-eslint refuses to load against the
+      # TS 7 API and fails the `lint` step. Exit: drop this once
+      # typescript-eslint ships TS >=7.1 support
+      # (typescript-eslint/typescript-eslint#10940).
+      - dependency-name: typescript
+        update-types:
+          - version-update:semver-major
       # Hold the test SDK on the OpenTelemetry JS 2.x line. 3.x requires
       # Node.js >=22.15, while this library still supports (and CI-tests)
       # Node.js 20. 3.x also requires api >=1.10.0, which 2.x
       # (@opentelemetry/sdk-trace-base) does not accept, and moves tracing to
       # the separate @opentelemetry/sdk-trace package, so the lines cannot be
       # mixed: moving to 3.x is a deliberate migration of all of these together.
+      # Exit: lift all four entries together when the library drops Node.js 20
+      # and migrates the test SDK to 3.x.
       - dependency-name: '@opentelemetry/api'
-        update-types: ['version-update:semver-minor']
+        update-types:
+          - version-update:semver-minor
       - dependency-name: '@opentelemetry/sdk-metrics'
-        update-types: ['version-update:semver-major']
+        update-types:
+          - version-update:semver-major
       - dependency-name: '@opentelemetry/context-async-hooks'
-        update-types: ['version-update:semver-major']
+        update-types:
+          - version-update:semver-major
       - dependency-name: '@opentelemetry/sdk-trace-base'
-        update-types: ['version-update:semver-major']
+        update-types:
+          - version-update:semver-major
+    # Dependabot places a dependency in the FIRST group whose patterns match,
+    # so order matters: catch-alls stay last. Anything matching no group still
+    # gets its own PR, which is what keeps majors reviewable.
+    groups:
+      # Add repo-specific groups above these (for example a `nestjs` group for
+      # packages that must move as a unit).
+      dev-dependencies:
+        dependency-type: development
+        update-types:
+          - minor
+          - patch
+      production-dependencies:
+        dependency-type: production
+        update-types:
+          - minor
+          - patch
+      # Majors are intentionally left ungrouped so each lands in its own PR
+      # with its own changelog to read.
+
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: 'ci(deps)'
     groups:
-      # CodeQL refuses to run when its init/autobuild/analyze steps are on
-      # different versions, so they must be bumped in a single PR.
-      codeql-action:
+      # init and analyze must always run the same version of the action; a
+      # mismatch fails the job ("Loaded a configuration file for version X,
+      # but running version Y"). Dependabot treats each subpath as its own
+      # dependency, so without this group it opens one PR per step and neither
+      # can pass CI on its own. All update types: the constraint is that the
+      # SHAs match, regardless of how far the version moved.
+      codeql:
         patterns:
           - 'github/codeql-action*'
+      # Remaining actions are SHA-pinned and exercised by CI on every PR, so
+      # minor and patch bumps batch safely. Majors fall through to their own
+      # PR: an action major can change inputs or runtime.
+      actions:
+        patterns:
+          - '*'
+        update-types:
+          - minor
+          - patch
+
+  # Add a `docker` entry here if the repo has a Dockerfile.
