@@ -1,0 +1,35 @@
+.release-it.json
+  s_3ba5b4e6c24bc7::t_1f691dce680bf3 3-7,10,13,16-17,32
+eslint.config.js
+  s_3ba5b4e6c24bc7::t_815053558374ef 18-37
+scripts/lib/workspace.mjs
+  s_3ba5b4e6c24bc7::t_7701f3e96d98e0 1-43
+commitlint.config.mjs
+  s_3ba5b4e6c24bc7::t_c02f5ea8ac92f5 1-3
+lefthook.yml
+  s_3ba5b4e6c24bc7::t_9410227dd14204 4-5,7-17,23-41
+scripts/release-guard.mjs
+  s_3ba5b4e6c24bc7::t_056c2a3c1aa40c 1-227
+.prettierignore
+  s_3ba5b4e6c24bc7::t_12b407271dd542 8-14
+scripts/verify-pack.mjs
+  s_3ba5b4e6c24bc7::t_82453b01fd4b40 1-200
+scripts/release-notes.mjs
+  s_3ba5b4e6c24bc7::t_099e95c9144756 1-68
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d369d2403e82b2c68ead6099f681892fc48f7adb",
+  "prompts": {},
+  "sessions": {
+    "s_3ba5b4e6c24bc7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "026b10e8-86f9-483c-a437-b1eb201e8c28",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Carlos Cima <camcima@users.noreply.github.com>"
+    }
+  }
+}
