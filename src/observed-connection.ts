@@ -190,6 +190,8 @@ export class ObservedConnection implements DatabaseConnection {
       async throw(error?: unknown): Promise<IteratorResult<QueryResult<R>>> {
         const reason = error ?? new Error('stream aborted');
         try {
+          // `reason` is forwarded verbatim, whatever its type, per the iterator protocol.
+          // oxlint-disable-next-line typescript/only-throw-error
           if (!inner.throw) throw reason;
           const result = await context.with(spanContext, () => inner.throw!(reason));
           // An inner iterator that handles the error may keep streaming (done
@@ -211,7 +213,7 @@ export class ObservedConnection implements DatabaseConnection {
   /** Defensive backstop: a stream span must never outlive its connection
    *  lease. Called by ObservedDriver.releaseConnection. */
   endOpenStreamSpans(): void {
-    for (const end of [...this.#openStreamEnders]) end(undefined, true);
+    for (const end of Array.from(this.#openStreamEnders)) end(undefined, true);
   }
 
   private startQuery(compiledQuery: CompiledQuery): StartedQuery | undefined {

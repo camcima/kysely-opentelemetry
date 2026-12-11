@@ -21,7 +21,7 @@ function ctx(overrides: Partial<QueryContext> = {}): QueryContext {
     isRaw: false,
     sanitizationError: false,
     ...overrides,
-  } as QueryContext;
+  };
 }
 
 describe('recordDuration', () => {

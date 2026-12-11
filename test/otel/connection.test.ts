@@ -136,6 +136,8 @@ describe('ObservedConnection.streamQuery', () => {
       throw boom;
     });
     await expect(async () => {
+      // The loop variable only drives the iteration.
+      // oxlint-disable-next-line eslint/no-unused-vars
       for await (const _ of connection.streamQuery(SELECT, 1)) {
         // never reached
       }
@@ -147,6 +149,8 @@ describe('ObservedConnection.streamQuery', () => {
 
   it('ends the span when the consumer breaks early', async () => {
     const { connection } = makeConnection(() => ({ rows: [{ id: 1 }, { id: 2 }] }));
+    // The loop variable only drives the iteration.
+    // oxlint-disable-next-line eslint/no-unused-vars
     for await (const _ of connection.streamQuery(SELECT, 1)) {
       break; // triggers iterator.return()
     }
@@ -174,6 +178,8 @@ describe('ObservedConnection.streamQuery', () => {
   it('early break: ends the span after inner cleanup, which runs in the query context (R5)', async () => {
     const { connection, inner } = makeConnection();
     const seen = withSlowCleanup(inner);
+    // The loop variable only drives the iteration.
+    // oxlint-disable-next-line eslint/no-unused-vars
     for await (const _ of connection.streamQuery(SELECT, 1)) {
       break;
     }

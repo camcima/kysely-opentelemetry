@@ -9,7 +9,7 @@ import {
   InMemorySpanExporter,
   SimpleSpanProcessor,
 } from '@opentelemetry/sdk-trace-base';
-import { Kysely, sql, type CompiledQuery, type Dialect } from 'kysely';
+import { Kysely, sql, type CompiledQuery } from 'kysely';
 import { diag } from '@opentelemetry/api';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { observeDialect, ObservedDialect } from '../../src/index.js';
@@ -252,7 +252,7 @@ describe('observeDialect end-to-end', () => {
     const foreignWrapper = {
       ...dialect,
       [Symbol.for('kysely-opentelemetry.observed')]: true,
-    } as unknown as Dialect;
+    };
     expect(observeDialect(foreignWrapper)).toBe(foreignWrapper);
   });
 
@@ -261,7 +261,7 @@ describe('observeDialect end-to-end', () => {
     const bogus = {
       ...dialect,
       [Symbol.for('kysely-opentelemetry.observed')]: 'yes',
-    } as unknown as Dialect;
+    };
     expect(observeDialect(bogus)).not.toBe(bogus);
   });
 });

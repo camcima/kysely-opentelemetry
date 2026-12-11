@@ -126,6 +126,8 @@ export class ObservedDialect implements Dialect {
     return this.inner.createAdapter();
   }
 
+  // `Kysely<any>` is the parameter type of Kysely's `Dialect` interface.
+  // oxlint-disable-next-line typescript/no-explicit-any
   createIntrospector(db: Kysely<any>): DatabaseIntrospector {
     return this.inner.createIntrospector(db);
   }

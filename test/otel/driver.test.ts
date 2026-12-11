@@ -103,6 +103,8 @@ describe('ObservedDriver connection wrapping', () => {
     fakeDriver.acquireError = new TypeError('pool destroyed');
     await expect(driver.acquireConnection()).rejects.toThrow('pool destroyed');
     const metric = await otel.findMetric('db.client.connection.wait_time');
+    // Default (string) ordering is intended: `undefined` sorts last.
+    // oxlint-disable-next-line typescript/require-array-sort-compare
     const types = metric!.dataPoints.map((p: any) => p.attributes['error.type']).sort();
     expect(types).toEqual(['TypeError', undefined]);
   });

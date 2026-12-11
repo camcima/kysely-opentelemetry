@@ -10,5 +10,20 @@
   "ignorePatterns": [
     // Standalone demo with its own package.json and lockfile; not part of the package.
     "scripts/readme-screenshots/**"
+  ],
+  "overrides": [
+    {
+      // The tests deliberately reach into fakes, mocks and exporter data points through `any`
+      // (the previous ESLint config had typescript-eslint's no-explicit-any off for the whole
+      // repo); the type-aware no-unsafe-* rules only report the consequences of those casts.
+      "files": ["test/**/*.ts"],
+      "rules": {
+        "typescript/no-explicit-any": "off",
+        "typescript/no-unsafe-member-access": "off",
+        "typescript/no-unsafe-assignment": "off",
+        "typescript/no-unsafe-argument": "off",
+        "typescript/no-unsafe-return": "off"
+      }
+    }
   ]
 }
