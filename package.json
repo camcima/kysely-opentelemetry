@@ -2,18 +2,31 @@
   "name": "kysely-opentelemetry",
   "version": "0.2.4",
   "description": "OpenTelemetry instrumentation for Kysely: semconv-compliant spans and metrics with stable query grouping keys",
+  "keywords": [
+    "database",
+    "kysely",
+    "observability",
+    "opentelemetry",
+    "otel",
+    "sql",
+    "tracing"
+  ],
+  "homepage": "https://github.com/camcima/kysely-opentelemetry#readme",
+  "bugs": {
+    "url": "https://github.com/camcima/kysely-opentelemetry/issues"
+  },
   "license": "MIT",
   "author": "Carlos Cima",
-  "homepage": "https://github.com/camcima/kysely-opentelemetry#readme",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/camcima/kysely-opentelemetry.git"
   },
-  "bugs": {
-    "url": "https://github.com/camcima/kysely-opentelemetry/issues"
-  },
+  "files": [
+    "dist",
+    "CHANGELOG.md"
+  ],
   "type": "module",
-  "packageManager": "pnpm@11.29.0",
+  "sideEffects": false,
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
   "types": "./dist/index.d.cts",
@@ -30,26 +43,9 @@
     },
     "./package.json": "./package.json"
   },
-  "files": [
-    "dist",
-    "CHANGELOG.md"
-  ],
-  "sideEffects": false,
-  "engines": {
-    "node": ">=20"
-  },
   "publishConfig": {
     "access": "public"
   },
-  "keywords": [
-    "kysely",
-    "opentelemetry",
-    "otel",
-    "tracing",
-    "observability",
-    "sql",
-    "database"
-  ],
   "scripts": {
     "build": "tsup",
     "test": "vitest run test/unit test/otel",
@@ -69,10 +65,6 @@
     "prepare": "lefthook install",
     "security:audit": "pnpm audit --prod",
     "security:secrets": "gitleaks detect --no-banner"
-  },
-  "peerDependencies": {
-    "@opentelemetry/api": ">=1.8",
-    "kysely": ">=0.27 <0.30"
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "^0.18.5",
@@ -105,5 +97,13 @@
     "tsup": "^9.0.0",
     "typescript": "^6.0.3",
     "vitest": "^5.0.1"
-  }
+  },
+  "peerDependencies": {
+    "@opentelemetry/api": ">=1.8",
+    "kysely": ">=0.27 <0.30"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "packageManager": "pnpm@11.29.0"
 }
