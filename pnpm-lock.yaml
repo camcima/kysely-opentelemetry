@@ -94,7 +94,7 @@ importers:
         version: 3.1.2
       tedious:
         specifier: ^20.0.0
-        version: 20.4.3(supports-color@7.2.0)
+        version: 20.4.4(supports-color@7.2.0)
       tsup:
         specifier: ^9.0.0
         version: 9.0.0(jiti@2.7.0)(postcss@8.5.34)(typescript@6.0.3)(yaml@2.9.1)
@@ -2986,8 +2986,8 @@ packages:
     resolution: {integrity: sha512-3RTvqKZcK/17jnJ8rMKFXbyNogywTs1z0gVPPwFsJGX46rkmUHOdIaSQ/aVO1rS7nH+soiXiWk7rvUXxndm8Dg==}
     engines: {node: '>=8.0.0'}
 
-  tedious@20.4.3:
-    resolution: {integrity: sha512-ivH+3CjagU2fndrUeqKsWH5n8SOhyn74RYYTL8Rjcgz/4Sbvqjj/zcg5mpTAmOYnXxr0+59nQShv0HMmMaSQZA==}
+  tedious@20.4.4:
+    resolution: {integrity: sha512-aD5Uno/tUEp5Dqj3Ikc7nZEiHR4qv421pCz7ZdcME9Orc2Yh8hLFnbIApBJO7BGPxTyNDBGVUCJpcsk2ot6srg==}
     engines: {node: '>=22'}
 
   teex@1.0.1:
@@ -6219,7 +6219,7 @@ snapshots:
 
   tarn@3.1.2: {}
 
-  tedious@20.4.3(supports-color@7.2.0):
+  tedious@20.4.4(supports-color@7.2.0):
     dependencies:
       '@azure/core-auth': 1.11.0(supports-color@7.2.0)
       '@azure/identity': 4.14.1(supports-color@7.2.0)
