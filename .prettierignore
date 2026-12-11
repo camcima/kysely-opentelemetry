@@ -5,3 +5,10 @@ pnpm-lock.yaml
 CHANGELOG.md
 docs/
 .superpowers/
+# Byte-copied from the camcima lib-standards templates (formatted with their
+# own Prettier config); do not reformat, the drift check compares them.
+scripts/lib/
+scripts/release-guard.mjs
+scripts/release-notes.mjs
+scripts/verify-pack.mjs
+commitlint.config.mjs

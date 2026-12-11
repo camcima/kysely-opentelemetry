@@ -1,17 +1,20 @@
 {
   "git": {
-    "commitMessage": "chore: release v${version}",
-    "tagName": "v${version}"
+    "commitMessage": "chore(release): v${version}",
+    "tag": false,
+    "push": false,
+    "requireUpstream": false,
+    "requireCleanWorkingDir": true
   },
   "github": {
-    "release": true
+    "release": false
   },
   "npm": {
-    "publish": true
+    "publish": false
   },
   "hooks": {
-    "before:init": ["pnpm run typecheck", "pnpm run lint", "pnpm test"],
-    "after:bump": ["pnpm run sync-version", "pnpm run build", "pnpm run check:dist"]
+    "before:init": ["node scripts/release-guard.mjs prepare", "pnpm run lint", "pnpm test"],
+    "after:bump": ["pnpm run sync-version", "pnpm run build", "pnpm run verify:pack"]
   },
   "plugins": {
     "@release-it/conventional-changelog": {
@@ -26,11 +29,7 @@
           { "type": "perf", "section": "Performance" },
           { "type": "revert", "section": "Reverts" },
           { "type": "docs", "section": "Documentation", "effect": "changelog" },
-          {
-            "type": "refactor",
-            "section": "Refactoring",
-            "effect": "changelog"
-          },
+          { "type": "refactor", "section": "Refactoring", "effect": "changelog" },
           { "type": "build", "effect": "hidden" },
           { "type": "chore", "effect": "hidden" },
           { "type": "ci", "effect": "hidden" },
