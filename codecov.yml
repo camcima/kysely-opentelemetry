@@ -4,7 +4,7 @@ coverage:
   status:
     project:
       default:
-        target: 80% # replace with Codecov's combined figure from the first upload, rounded down
+        target: 96% # Codecov combined figure (lines and branches) from the first upload, 96.03%, rounded down
     patch: false
 
 # Coverage is uploaded from two independent CI jobs (unit and integration) and
