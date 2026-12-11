@@ -1,21 +1,20 @@
+# The project target is a floor just under where coverage actually sits (ratchet
+# it up, never down), not an aspiration. Match it to the vitest thresholds.
 coverage:
   status:
     project:
       default:
-        target: 80%
-        threshold: 1%
-    patch:
-      default:
-        target: 80%
+        target: 96% # Codecov combined figure (lines and branches) from the first upload, 96.03%, rounded down
+    patch: false
 
-# Coverage is uploaded from two independent CI jobs and merged by Codecov:
-#   - unit:        vitest over test/unit + test/otel (no external deps)
-#   - integration: vitest over test/integration (real Postgres/MySQL/SQLite/MSSQL)
-# carryforward keeps a flag's last-known coverage when its job doesn't upload on
-# a given commit, so the combined project total never drops just because one
-# job was skipped.
+# Coverage is uploaded from two independent CI jobs (unit and integration) and
+# merged by Codecov. Hold the status until both uploads have landed, or it is
+# graded on one half alone and reads as a drop.
+codecov:
+  notify:
+    after_n_builds: 2
 flags:
   unit:
-    carryforward: true
+    carryforward: false
   integration:
-    carryforward: true
+    carryforward: false

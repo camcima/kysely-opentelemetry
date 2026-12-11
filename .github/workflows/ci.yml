@@ -4,174 +4,325 @@ on:
   push:
     branches: [main]
   pull_request:
+    branches: [main]
+  schedule:
+    - cron: '0 6 * * 1' # Weekly, Monday 06:00 UTC
+  workflow_dispatch:
 
-# Least privilege by default. Only the *-upload jobs get id-token: write
-# (Codecov OIDC), and they never run repository code: the jobs that install
-# dependencies and run tests hand their reports over as artifacts. Code
-# running during install or tests (e.g. a compromised dev dependency) must
-# not be able to mint a token asserting this repository's identity.
+# Cancel superseded runs on pull requests only; runs on main and scheduled
+# runs always finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Read-only by default; jobs that need more ask for it explicitly.
 permissions:
   contents: read
 
+# Third-party actions are pinned to full commit SHAs (the version is in the
+# comment); Dependabot updates both.
 jobs:
+  # Node 20/22/24/26 against kysely 0.27/0.28/0.29. pnpm 11 needs Node >= 22.13,
+  # so every leg installs with Node 24 and then switches to the matrix Node
+  # for the tests. The Node 20 legs run vitest directly because pnpm itself
+  # cannot start on Node 20.
   test:
+    name: Test (Node ${{ matrix.node-version }}, kysely ${{ matrix.kysely }})
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        node: [20, 22, 24, 26]
+        node-version: [20, 22, 24, 26]
         kysely: ['0.27', '0.28', '0.29']
         exclude:
           # Kysely 0.29 itself requires Node.js >=22.
-          - node: 20
+          - node-version: 20
             kysely: '0.29'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: ${{ matrix.node }}
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm add -D kysely@${{ matrix.kysely }}
-      - run: pnpm test:unit
 
-  coverage:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # No `version:` input: the version comes from `packageManager`.
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Set up Node.js 24 to install
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          persist-credentials: false
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 22
+          node-version: 24
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm test:coverage
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ !cancelled() }}
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install kysely ${{ matrix.kysely }}
+        run: pnpm add -D kysely@${{ matrix.kysely }}
+
+      # Lint (with the type check) and formatting run once, on the newest
+      # Node and kysely, while pnpm is still running on Node 24.
+      - name: Lint
+        if: matrix.node-version == 24 && matrix.kysely == '0.29'
+        run: pnpm run lint
+
+      - name: Check formatting
+        if: matrix.node-version == 24 && matrix.kysely == '0.29'
+        run: pnpm run format:check
+
+      - name: Set up Node.js ${{ matrix.node-version }} to test
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node-version }}
+
+      - name: Show Node.js version
+        run: |
+          node --version
+          test "$(node -p 'process.versions.node.split(".")[0]')" = "${{ matrix.node-version }}"
+
+      - name: Test
+        if: matrix.node-version != 20 && !(matrix.node-version == 22 && matrix.kysely == '0.29')
+        run: pnpm test
+
+      # pnpm cannot run on Node 20; the same command as the `test` script.
+      - name: Test (Node 20, vitest directly)
+        if: matrix.node-version == 20
+        run: node_modules/.bin/vitest run test/unit test/otel
+
+      - name: Test with coverage
+        if: matrix.node-version == 22 && matrix.kysely == '0.29'
+        run: pnpm run test:coverage
+
+      # Uploading to Codecov needs an OIDC token, so it happens in its own job
+      # (coverage-upload). This job runs installed dependencies and PR code and
+      # must not hold id-token: write.
+      - name: Save coverage reports
+        if: ${{ !cancelled() && matrix.node-version == 22 && matrix.kysely == '0.29' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage-reports
           path: |
             coverage/lcov.info
             test-report.junit.xml
+          if-no-files-found: ignore
           retention-days: 1
 
   coverage-upload:
-    needs: coverage
-    # Upload test results even when tests failed, as before the split.
-    if: ${{ !cancelled() }}
+    name: Upload coverage
+    needs: test
+    # Fork PRs get no OIDC token, so the upload is skipped for them rather
+    # than failing; a skipped job counts as success in ci-ok.
+    if: ${{ !cancelled() && needs.test.result != 'skipped' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
-      id-token: write
+      id-token: write # tokenless Codecov upload via OIDC
     steps:
-      # Source only for Codecov's path mapping; nothing from it is executed.
+      # Checked out only for Codecov's path mapping; no dependency or project
+      # code runs in this job.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+
+      - name: Fetch coverage reports
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: coverage-reports
+
       - name: Upload coverage to Codecov
-        if: needs.coverage.result == 'success'
+        if: ${{ hashFiles('coverage/lcov.info') != '' }}
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           use_oidc: true
+          files: coverage/lcov.info
+          disable_search: true
           flags: unit
+
       - name: Upload test results to Codecov
-        if: ${{ !cancelled() }}
+        if: ${{ hashFiles('test-report.junit.xml') != '' }}
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           use_oidc: true
           report_type: test_results
+          files: test-report.junit.xml
+          disable_search: true
           flags: unit
 
-  quality:
+  verify-pack:
+    name: Verify packed tarballs
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 22
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm typecheck
-      - run: pnpm lint
-      - run: pnpm format:check
-      - run: pnpm build
-      - run: pnpm check:dist
 
-  integration:
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build
+        run: pnpm run build
+
+      - name: Verify packed tarballs
+        run: pnpm run verify:pack
+
+  # OSV-Scanner (blocking): fails on known vulnerabilities in dependencies.
+  osv-scanner:
+    name: OSV-Scanner
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run OSV-Scanner
+        uses: google/osv-scanner-action/osv-scanner-action@32d3cd482bdadfb38b186c0ad1b031902d55d932 # v2.7.1
+        with:
+          scan-args: |-
+            --recursive
+            --config
+            osv-scanner.toml
+            .
+
+  # CodeQL: the job fails on analysis errors; alerts appear in the Security tab and
+  # are not a merge gate. Needs security-events: write, and code scanning must be
+  # available for the repository (public, or GitHub Advanced Security).
+  codeql:
+    name: CodeQL
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: javascript-typescript
+
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          category: '/language:javascript-typescript'
+
+  # Real Postgres, MySQL, SQL Server and SQLite through Testcontainers (Docker
+  # is available on the runner). Testcontainers has no skip path: with no
+  # Docker the suite fails in beforeAll instead of passing silently, so a
+  # REQUIRE_INTEGRATION-style variable is not needed.
+  integration:
+    name: Integration
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 22
+          node-version: 24
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm test:integration:coverage
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Integration tests with coverage
+        run: pnpm run test:integration:coverage
+
+      - name: Save integration reports
         if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: integration-reports
           path: |
             coverage/lcov.info
             test-report.integration.junit.xml
+          if-no-files-found: ignore
           retention-days: 1
 
   integration-upload:
+    name: Upload integration coverage
     needs: integration
-    # Upload test results even when tests failed, as before the split.
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && needs.integration.result != 'skipped' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
-      id-token: write
+      id-token: write # tokenless Codecov upload via OIDC
     steps:
-      # Source only for Codecov's path mapping; nothing from it is executed.
+      # Checked out only for Codecov's path mapping; no dependency or project
+      # code runs in this job.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+
+      - name: Fetch integration reports
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: integration-reports
+
       - name: Upload coverage to Codecov
-        if: needs.integration.result == 'success'
+        if: ${{ hashFiles('coverage/lcov.info') != '' }}
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           use_oidc: true
+          files: coverage/lcov.info
+          disable_search: true
           flags: integration
+
       - name: Upload test results to Codecov
-        if: ${{ !cancelled() }}
+        if: ${{ hashFiles('test-report.integration.junit.xml') != '' }}
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           use_oidc: true
           report_type: test_results
+          files: test-report.integration.junit.xml
+          disable_search: true
           flags: integration
 
-  osv-scanner:
+  # The only required status check besides `pr-title`. Fails unless
+  # every job in `needs` succeeded; a skipped job counts as success.
+  ci-ok:
+    name: ci-ok
+    if: always()
+    needs:
+      [test, coverage-upload, integration, integration-upload, verify-pack, osv-scanner, codeql]
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: google/osv-scanner-action/osv-scanner-action@32d3cd482bdadfb38b186c0ad1b031902d55d932 # v2.7.1
-        with:
-          scan-args: --recursive .
+      - name: Require all jobs to succeed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          for result in $RESULTS; do
+            if [ "$result" != "success" ] && [ "$result" != "skipped" ]; then
+              echo "::error::A required job finished with result: $result"
+              exit 1
+            fi
+          done

@@ -13,7 +13,7 @@
     "url": "https://github.com/camcima/kysely-opentelemetry/issues"
   },
   "type": "module",
-  "packageManager": "pnpm@10.17.0",
+  "packageManager": "pnpm@11.29.0",
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
   "types": "./dist/index.d.cts",
@@ -27,7 +27,8 @@
         "types": "./dist/index.d.cts",
         "default": "./dist/index.cjs"
       }
-    }
+    },
+    "./package.json": "./package.json"
   },
   "files": [
     "dist",
@@ -36,6 +37,9 @@
   "sideEffects": false,
   "engines": {
     "node": ">=20"
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "keywords": [
     "kysely",
@@ -51,15 +55,16 @@
     "test": "vitest run test/unit test/otel",
     "test:unit": "vitest run test/unit test/otel",
     "test:integration": "vitest run test/integration",
-    "test:coverage": "vitest run test/unit test/otel --coverage --reporter=default --reporter=junit --outputFile=test-report.junit.xml",
+    "test:coverage": "vitest run test/unit test/otel --coverage --reporter=default --reporter=junit --outputFile=test-report.junit.xml --coverage.thresholds.statements=98 --coverage.thresholds.branches=96 --coverage.thresholds.functions=97 --coverage.thresholds.lines=98",
     "test:integration:coverage": "vitest run test/integration --coverage --reporter=default --reporter=junit --outputFile=test-report.integration.junit.xml",
     "typecheck": "tsc --noEmit",
-    "check:dist": "publint && attw --pack . && node scripts/smoke-dist.mjs",
-    "lint": "eslint src test",
+    "lint": "tsc --noEmit && eslint src test",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
+    "verify:pack": "node scripts/verify-pack.mjs --attw-profile node16",
     "sync-version": "node scripts/sync-version.mjs",
     "release": "release-it",
+    "release:tag": "node scripts/release-guard.mjs tag",
     "prepublishOnly": "pnpm run build",
     "prepare": "lefthook install",
     "security:audit": "pnpm audit --prod",
@@ -102,11 +107,5 @@
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.65.0",
     "vitest": "^5.0.1"
-  },
-  "pnpm": {
-    "onlyBuiltDependencies": [
-      "better-sqlite3",
-      "lefthook"
-    ]
   }
 }

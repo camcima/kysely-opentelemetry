@@ -1,15 +1,17 @@
-# This library ships zero runtime dependencies. `@opentelemetry/api` and
-# `kysely` are peerDependencies (resolved in the consumer's own tree), and
-# everything else lives under devDependencies — affecting only the local
-# build/test workflow, never the published package or its consumers.
+# OSV-Scanner checks the whole pnpm lockfile, dev dependencies included: it
+# cannot classify pnpm transitive dev dependencies as "dev", so dev-tooling
+# advisories surface as CI failures. The scan is blocking (no continue-on-error)
+# so the tooling that runs on every push stays patched, and advisories against
+# runtime dependencies must never be suppressed.
 #
-# A `group = "dev"` override does not work here: with the pnpm lockfile
-# (lockfileVersion 9) osv-scanner cannot reliably classify transitive
-# dependencies as dev vs. prod, so dev-only advisories (e.g. esbuild pulled
-# in via tsup/vitest) are not suppressed by group and would fail CI on noise
-# that never reaches consumers. Since there are no runtime deps to protect,
-# ignore the npm ecosystem wholesale. Narrow this the moment a real runtime
-# dependency is added.
-[[PackageOverrides]]
-ecosystem = "npm"
-ignore = true
+# Policy: only per-advisory [[IgnoredVulns]] entries, each with `id`,
+# `ignoreUntil` (at most 90 days out) and `reason`. No ecosystem-wide or
+# `group` ignores, and no [[PackageOverrides]] without a `name`. A named
+# [[PackageOverrides]] is allowed only for dev-only tooling, with a reason.
+#
+# When an advisory has been reviewed and cannot be fixed yet, ignore it by ID:
+#
+# [[IgnoredVulns]]
+# id = "GHSA-xxxx-xxxx-xxxx"
+# ignoreUntil = 2027-02-28
+# reason = "dev-only via <chain>; fix only in <version>, which <dependent> cannot take yet"

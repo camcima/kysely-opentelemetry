@@ -1,18 +1,41 @@
 pre-commit:
   parallel: true
   jobs:
-    - name: format
-      glob: '*.{ts,js,json,md,yml,yaml}'
-      run: pnpm exec prettier --check {staged_files}
-    - name: lint
-      glob: '*.ts'
+    - name: eslint
+      glob: '*.{ts,tsx,js,mjs,cjs}'
       run: pnpm exec eslint {staged_files}
-    - name: secrets
-      # gitleaks is optional; skip gracefully when it isn't installed, but let
-      # it fail the commit when it IS installed and finds a staged secret.
-      run: if command -v gitleaks >/dev/null 2>&1; then gitleaks protect --staged --redact --no-banner; else echo "gitleaks not installed; skipping secret scan"; fi
+    - name: prettier
+      glob: '*.{ts,tsx,js,mjs,cjs,json,md,yml,yaml}'
+      run: pnpm exec prettier --check {staged_files}
+    - name: gitleaks
+      # Only when gitleaks is installed, so contributors without it aren't blocked.
+      run: |
+        if command -v gitleaks >/dev/null 2>&1; then
+          gitleaks git --pre-commit --staged --redact --no-banner
+        else
+          echo "gitleaks not installed, skipping secret scan"
+        fi
 
 commit-msg:
   jobs:
     - name: commitlint
       run: pnpm exec commitlint --edit {1}
+
+pre-push:
+  jobs:
+    - name: gitleaks
+      # Scan only the commits actually being pushed. `gitleaks git` without a
+      # range re-scans the entire history on every push. The range comes from
+      # the upstream ref when there is one and falls back to the last commit
+      # (a fresh branch with no upstream yet). Skipped when gitleaks is not
+      # installed.
+      run: |
+        if ! command -v gitleaks >/dev/null 2>&1; then
+          echo "gitleaks not installed, skipping secret scan"
+          exit 0
+        fi
+        if git rev-parse --abbrev-ref --symbolic-full-name '@{u}' >/dev/null 2>&1; then
+          gitleaks git --no-banner --redact -v --log-opts="@{u}..HEAD"
+        else
+          gitleaks git --no-banner --redact -v --log-opts="-1 HEAD"
+        fi

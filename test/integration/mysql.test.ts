@@ -12,7 +12,10 @@ let db: Kysely<any>;
 
 beforeAll(async () => {
   container = await new MySqlContainer('mysql:8.4').start();
-  pool = createPool({ uri: container.getConnectionUri() });
+  // mysql2 >= 3.26 refuses to fetch the RSA key for caching_sha2_password over a
+  // plain connection. This is a throwaway container on the local Docker network, so
+  // accepting the key retrieval carries no real risk.
+  pool = createPool({ uri: container.getConnectionUri(), allowPublicKeyRetrieval: true });
 }, 240_000);
 
 afterAll(async () => {

@@ -1,0 +1,39 @@
+# Standard supply-chain settings shared by the camcima libraries; the drift
+# check compares the three settings below.
+
+# Refuse package versions published less than 7 days ago (minutes), so a hijacked release has time to be caught.
+minimumReleaseAge: 10080
+
+# Refuse transitive dependencies that resolve to git or tarball URLs instead of the registry.
+blockExoticSubdeps: true
+
+# Fail installs when a package's trust evidence (provenance/publisher) is weaker than in an earlier release.
+trustPolicy: no-downgrade
+
+# Add `trustPolicyExclude` entries only with a reason (advisory or why the
+# package lacks provenance) and a date.
+
+# Lifecycle scripts are denied by default. Every entry is true/false with a reason.
+allowBuilds:
+  # Hooks must install: `prepare` runs `lefthook install`.
+  lefthook: true
+  # postinstall fetches the native sqlite3 binding (integration tests; installed from the original onlyBuiltDependencies).
+  better-sqlite3: true
+  # postinstall fetches the native binary (needed by vitest and tsup).
+  esbuild: true
+  # Optional native addon for ssh2 (testcontainers); ssh2 falls back to pure JS.
+  cpu-features: false
+  # ssh2's optional native crypto addon; ssh2 falls back to pure JS.
+  ssh2: false
+  # postinstall only checks the schema version (a no-op for consumers); not needed.
+  protobufjs: false
+
+# Overrides are scoped (`parent>child` or `pkg@major`), commented with the
+# advisory or reason, and dated:
+# overrides:
+#   "parent>child": "^1.2.3" # GHSA-xxxx-xxxx-xxxx, 2026-12-09
+
+overrides:
+  # GHSA-3g3m-2fjr-6pw4, GHSA-c6wh-w8c3-cv3g, GHSA-c859-jr93-m5j4, GHSA-g3hv-75wg-m249; added 2026-12-10;
+  # remove when testcontainers moves to archiver 8 or archiver-utils takes glob >=14
+  'archiver-utils>glob': '14.0.7'
