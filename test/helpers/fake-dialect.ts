@@ -52,6 +52,8 @@ export class FakeDriver implements Driver {
   async acquireConnection(): Promise<DatabaseConnection> {
     this.calls.push('acquire');
     if (this.acquireDelayMs > 0) await new Promise((r) => setTimeout(r, this.acquireDelayMs));
+    // Tests inject arbitrary (including non-Error) failures on purpose.
+    // oxlint-disable-next-line typescript/only-throw-error
     if (this.acquireError !== undefined) throw this.acquireError;
     return this.connection;
   }

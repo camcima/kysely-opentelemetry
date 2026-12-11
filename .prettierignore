@@ -1,14 +1,2 @@
-dist
-node_modules
-coverage
-pnpm-lock.yaml
-CHANGELOG.md
-docs/
-.superpowers/
-# Byte-copied from the camcima lib-standards templates (formatted with their
-# own Prettier config); do not reformat, the drift check compares them.
-scripts/lib/
-scripts/release-guard.mjs
-scripts/release-notes.mjs
-scripts/verify-pack.mjs
-commitlint.config.mjs
+# Standalone demo with its own package.json and lockfile; not part of the package.
+scripts/readme-screenshots/

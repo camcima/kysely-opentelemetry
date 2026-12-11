@@ -2,18 +2,31 @@
   "name": "kysely-opentelemetry",
   "version": "0.2.4",
   "description": "OpenTelemetry instrumentation for Kysely: semconv-compliant spans and metrics with stable query grouping keys",
+  "keywords": [
+    "database",
+    "kysely",
+    "observability",
+    "opentelemetry",
+    "otel",
+    "sql",
+    "tracing"
+  ],
+  "homepage": "https://github.com/camcima/kysely-opentelemetry#readme",
+  "bugs": {
+    "url": "https://github.com/camcima/kysely-opentelemetry/issues"
+  },
   "license": "MIT",
   "author": "Carlos Cima",
-  "homepage": "https://github.com/camcima/kysely-opentelemetry#readme",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/camcima/kysely-opentelemetry.git"
   },
-  "bugs": {
-    "url": "https://github.com/camcima/kysely-opentelemetry/issues"
-  },
+  "files": [
+    "dist",
+    "CHANGELOG.md"
+  ],
   "type": "module",
-  "packageManager": "pnpm@11.29.0",
+  "sideEffects": false,
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
   "types": "./dist/index.d.cts",
@@ -30,26 +43,9 @@
     },
     "./package.json": "./package.json"
   },
-  "files": [
-    "dist",
-    "CHANGELOG.md"
-  ],
-  "sideEffects": false,
-  "engines": {
-    "node": ">=20"
-  },
   "publishConfig": {
     "access": "public"
   },
-  "keywords": [
-    "kysely",
-    "opentelemetry",
-    "otel",
-    "tracing",
-    "observability",
-    "sql",
-    "database"
-  ],
   "scripts": {
     "build": "tsup",
     "test": "vitest run test/unit test/otel",
@@ -58,9 +54,9 @@
     "test:coverage": "vitest run test/unit test/otel --coverage --reporter=default --reporter=junit --outputFile=test-report.junit.xml --coverage.thresholds.statements=98 --coverage.thresholds.branches=96 --coverage.thresholds.functions=97 --coverage.thresholds.lines=98",
     "test:integration:coverage": "vitest run test/integration --coverage --reporter=default --reporter=junit --outputFile=test-report.integration.junit.xml",
     "typecheck": "tsc --noEmit",
-    "lint": "tsc --noEmit && eslint src test",
-    "format": "prettier --write .",
-    "format:check": "prettier --check .",
+    "lint": "tsc --noEmit && oxlint --deny-warnings",
+    "format": "oxfmt",
+    "format:check": "oxfmt --check",
     "verify:pack": "node scripts/verify-pack.mjs --attw-profile node16",
     "sync-version": "node scripts/sync-version.mjs",
     "release": "release-it",
@@ -70,15 +66,10 @@
     "security:audit": "pnpm audit --prod",
     "security:secrets": "gitleaks detect --no-banner"
   },
-  "peerDependencies": {
-    "@opentelemetry/api": ">=1.8",
-    "kysely": ">=0.27 <0.30"
-  },
   "devDependencies": {
     "@arethetypeswrong/cli": "^0.18.5",
     "@commitlint/cli": "^21.2.1",
     "@commitlint/config-conventional": "^21.2.0",
-    "@eslint/js": "^10.0.1",
     "@opentelemetry/api": "^1.9.1",
     "@opentelemetry/context-async-hooks": "^2.12.1",
     "@opentelemetry/sdk-metrics": "^2.12.1",
@@ -92,20 +83,27 @@
     "@types/pg": "^8.20.0",
     "@vitest/coverage-v8": "^5.0.1",
     "better-sqlite3": "^13.0.1",
-    "eslint": "^10.8.0",
-    "eslint-config-prettier": "^10.1.8",
     "kysely": "0.29.9",
     "lefthook": "^2.1.10",
     "mysql2": "^3.23.2",
+    "oxfmt": "0.81.0",
+    "oxlint": "1.96.0",
+    "oxlint-tsgolint": "7.0.2009",
     "pg": "^8.22.0",
-    "prettier": "^3.9.6",
     "publint": "^0.3.24",
     "release-it": "^21.0.0",
     "tarn": "^3.1.2",
-    "tedious": "^20.0.0",
+    "tedious": "^20.4.4",
     "tsup": "^9.0.0",
     "typescript": "^6.0.3",
-    "typescript-eslint": "^8.65.0",
     "vitest": "^5.0.1"
-  }
+  },
+  "peerDependencies": {
+    "@opentelemetry/api": ">=1.8",
+    "kysely": ">=0.27 <0.30"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "packageManager": "pnpm@11.29.0"
 }
