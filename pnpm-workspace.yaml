@@ -19,6 +19,14 @@ allowBuilds:
   lefthook: true
   # postinstall fetches the native sqlite3 binding (integration tests; installed from the original onlyBuiltDependencies).
   better-sqlite3: true
+  # postinstall fetches the native binary (needed by vitest and tsup).
+  esbuild: true
+  # Optional native addon for ssh2 (testcontainers); ssh2 falls back to pure JS.
+  cpu-features: false
+  # ssh2's optional native crypto addon; ssh2 falls back to pure JS.
+  ssh2: false
+  # postinstall only checks the schema version (a no-op for consumers); not needed.
+  protobufjs: false
 
 # Overrides are scoped (`parent>child` or `pkg@major`), commented with the
 # advisory or reason, and dated:
