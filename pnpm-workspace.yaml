@@ -1,0 +1,26 @@
+# Standard supply-chain settings shared by the camcima libraries; the drift
+# check compares the three settings below.
+
+# Refuse package versions published less than 7 days ago (minutes), so a hijacked release has time to be caught.
+minimumReleaseAge: 10080
+
+# Refuse transitive dependencies that resolve to git or tarball URLs instead of the registry.
+blockExoticSubdeps: true
+
+# Fail installs when a package's trust evidence (provenance/publisher) is weaker than in an earlier release.
+trustPolicy: no-downgrade
+
+# Add `trustPolicyExclude` entries only with a reason (advisory or why the
+# package lacks provenance) and a date.
+
+# Lifecycle scripts are denied by default. Every entry is true/false with a reason.
+allowBuilds:
+  # Hooks must install: `prepare` runs `lefthook install`.
+  lefthook: true
+  # postinstall fetches the native sqlite3 binding (integration tests; installed from the original onlyBuiltDependencies).
+  better-sqlite3: true
+
+# Overrides are scoped (`parent>child` or `pkg@major`), commented with the
+# advisory or reason, and dated:
+# overrides:
+#   "parent>child": "^1.2.3" # GHSA-xxxx-xxxx-xxxx, 2026-12-09
