@@ -269,3 +269,122 @@ describe('extractTablesFromRawSql', () => {
     ).toEqual(['orders']);
   });
 });
+
+describe('extractTablesFromRawSql: only real tables', () => {
+  const raw = (text: string) => extractTablesFromRawSql(text, LEXICONS.postgresql).tables;
+
+  it('stays linear when a WITH query contains a long comment', () => {
+    // Blanked comments are long whitespace runs; the CTE alias scan used to
+    // try every split of them (seconds for this input).
+    const text = `WITH x AS (SELECT 1) SELECT a /*${'c'.repeat(60_000)}*/ FROM t`;
+    const start = performance.now();
+    expect(raw(text)).toEqual(['t']);
+    expect(performance.now() - start).toBeLessThan(500);
+  });
+
+  it('excludes a CTE alias when no space precedes the parenthesis', () => {
+    expect(raw('WITH recent AS(SELECT * FROM events) SELECT * FROM recent')).toEqual(['events']);
+    expect(raw('WITH r(id)AS NOT MATERIALIZED(SELECT * FROM events) SELECT * FROM r')).toEqual([
+      'events',
+    ]);
+  });
+
+  it.each([
+    ['INSERT INTO t (a) VALUES (1) ON CONFLICT (a) DO UPDATE SET a = 2', ['t']],
+    ['INSERT INTO t (a) VALUES (1) ON DUPLICATE KEY UPDATE a = 2', ['t']],
+    ['MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN UPDATE SET a = 1', ['t']],
+    ['ALTER TABLE t ADD FOREIGN KEY (a) REFERENCES u ON UPDATE CASCADE', []],
+    ['SELECT * FROM jobs FOR UPDATE SKIP LOCKED', ['jobs']],
+    ['SELECT * FROM jobs FOR NO KEY UPDATE OF jobs', ['jobs']],
+    ['WITH a AS (SELECT 1) UPDATE users SET x = 1', ['users']],
+  ])('UPDATE names a table only as a statement verb: %s', (text, expected) => {
+    expect(raw(text)).toEqual(expected);
+  });
+
+  it.each([
+    ['SELECT extract(year FROM created_at) FROM orders', ['orders']],
+    ['SELECT substring(name FROM 1), trim(both FROM name) FROM orders', ['orders']],
+    ['SELECT trim((SELECT name FROM users)) FROM orders', ['orders', 'users']],
+    ['SELECT * FROM a WHERE x IS DISTINCT FROM y', ['a']],
+  ])('ignores FROM that is not a table clause: %s', (text, expected) => {
+    expect(raw(text)).toEqual(expected);
+  });
+
+  it.each([
+    ['SELECT * FROM generate_series(1, 10)', []],
+    ['SELECT * FROM a CROSS JOIN LATERAL (SELECT 1) x', ['a']],
+    ['SELECT * FROM a JOIN LATERAL f(a.id) x ON true', ['a']],
+    ['INSERT INTO t(a) VALUES (1)', ['t']],
+    ['SELECT * FROM orders (NOLOCK)', ['orders']],
+  ])('ignores functions and LATERAL: %s', (text, expected) => {
+    expect(raw(text)).toEqual(expected);
+  });
+
+  it('keeps every part of a multi-part name', () => {
+    expect(raw('SELECT * FROM mydb.dbo.orders')).toEqual(['mydb.dbo.orders']);
+    expect(raw('SELECT * FROM mydb..orders')).toEqual(['mydb..orders']);
+  });
+
+  it('drops a qualified name whose last part is not simple, not just that part', () => {
+    expect(raw('SELECT * FROM public."my table"')).toEqual([]);
+  });
+});
+
+describe('extractTables: CTE names are not tables', () => {
+  it('excludes a CTE reference, so the real table is primary', () => {
+    const cq = compile((k) =>
+      k
+        .with('recent', (qb) => qb.selectFrom('events').selectAll())
+        .selectFrom('recent')
+        .selectAll(),
+    );
+    expect(extractTables(cq.query).tables).toEqual(['events']);
+  });
+
+  it('keeps a physical table that a CTE of the same name reads', () => {
+    const cq = compile((k) =>
+      k
+        .with('orders', (qb) => qb.selectFrom('orders').selectAll())
+        .selectFrom('orders')
+        .selectAll(),
+    );
+    expect(extractTables(cq.query).tables).toEqual(['orders']);
+  });
+
+  it('excludes the self-reference of a recursive CTE', () => {
+    const cq = compile((k) =>
+      k
+        .withRecursive('tree', (qb) =>
+          qb
+            .selectFrom('nodes')
+            .select('id')
+            .unionAll(qb.selectFrom('tree').select('id') as any),
+        )
+        .selectFrom('tree')
+        .selectAll(),
+    );
+    expect(extractTables(cq.query).tables).toEqual(['nodes']);
+  });
+
+  it('excludes earlier CTEs used by later ones, and keeps schema-qualified names', () => {
+    const cq = compile((k) =>
+      k
+        .with('a', (qb) => qb.selectFrom('x').selectAll())
+        .with('b', (qb) => qb.selectFrom('a').selectAll())
+        .selectFrom('b')
+        .innerJoin('archive.a', 'archive.a.id', 'b.id')
+        .selectAll(),
+    );
+    expect(extractTables(cq.query).tables).toEqual(['archive.a', 'x']);
+  });
+
+  it('keeps an insert target that shares its name with a CTE', () => {
+    const cq = compile((k) =>
+      k
+        .with('orders', (qb) => qb.selectFrom('staging').selectAll())
+        .insertInto('orders')
+        .expression((eb) => eb.selectFrom('orders').selectAll()),
+    );
+    expect(extractTables(cq.query).tables).toEqual(['orders', 'staging']);
+  });
+});
