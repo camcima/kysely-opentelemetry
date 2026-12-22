@@ -328,6 +328,20 @@ describe('extractTablesFromRawSql: only real tables', () => {
   it('drops a qualified name whose last part is not simple, not just that part', () => {
     expect(raw('SELECT * FROM public."my table"')).toEqual([]);
   });
+
+  it('does not mistake a column alias for a CTE alias', () => {
+    expect(raw('WITH a AS (SELECT id AS orders FROM events) SELECT * FROM orders')).toEqual([
+      'orders',
+      'events',
+    ]);
+  });
+
+  it.each(['', 'SELECT * FROM', 'SELECT * FROM public.', 'SELECT * FROM t ('])(
+    'finds nothing, without throwing, in incomplete SQL: "%s"',
+    (text) => {
+      expect(raw(text)).toEqual([]);
+    },
+  );
 });
 
 describe('extractTables: CTE names are not tables', () => {
