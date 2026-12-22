@@ -27,6 +27,15 @@ describe('errorType', () => {
     expect(errorType(undefined)).toBe('_OTHER');
   });
 
+  it('uses the server error number when tedious only says EREQUEST', () => {
+    const err = Object.assign(new Error('dup'), { code: 'EREQUEST', number: 2627 });
+    expect(errorType(err)).toBe('2627');
+    expect(errorType(Object.assign(new Error('x'), { code: 'EREQUEST' }))).toBe('EREQUEST');
+    expect(errorType(Object.assign(new Error('x'), { code: 'ETIMEOUT', number: 5 }))).toBe(
+      'ETIMEOUT',
+    );
+  });
+
   it('falls through non-string or empty code to the constructor name', () => {
     const numeric = Object.assign(new TypeError('x'), { code: 500 });
     expect(errorType(numeric)).toBe('TypeError');

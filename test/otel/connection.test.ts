@@ -1,4 +1,4 @@
-import { diag, metrics, SpanKind, SpanStatusCode, trace } from '@opentelemetry/api';
+import { diag, metrics, SpanKind, SpanStatusCode, trace, type Context } from '@opentelemetry/api';
 import { CompiledQuery } from 'kysely';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createAnalyzer } from '../../src/analysis/analyze.js';
@@ -67,6 +67,22 @@ describe('ObservedConnection.executeQuery', () => {
     const point = (metric!.dataPoints[0] ?? {}) as any;
     expect(point.attributes['db.query.summary']).toBe('SELECT orders');
     expect(point.value.count).toBe(1);
+  });
+
+  it('records the duration in the query span context, for exemplars', async () => {
+    const contexts: unknown[] = [];
+    const options = normalizeOptions();
+    const connection = new ObservedConnection(new FakeConnection(() => ({ rows: [] })), {
+      options,
+      analyze: createAnalyzer(options),
+      tracer: trace.getTracer('test'),
+      histogram: { record: (_value, _attributes, ctx) => contexts.push(ctx) },
+      dbSystem: 'postgresql',
+    });
+    await connection.executeQuery(SELECT);
+    const [span] = otel.spanExporter.getFinishedSpans();
+    expect(contexts).toHaveLength(1);
+    expect(trace.getSpanContext(contexts[0] as Context)?.spanId).toBe(span!.spanContext().spanId);
   });
 
   it('records errors, sets status, rethrows unchanged, and still ends the span', async () => {
@@ -375,6 +391,12 @@ describe('shouldObserve filter', () => {
     });
     await throwing.executeQuery(SELECT);
     expect(otel.spanExporter.getFinishedSpans()).toHaveLength(2); // still observed
+  });
+
+  it('observes when the filter returns nothing: only false skips', async () => {
+    const connection = makeFiltered((() => undefined) as unknown as () => boolean);
+    await connection.executeQuery(SELECT);
+    expect(otel.spanExporter.getFinishedSpans()).toHaveLength(1);
   });
 
   it('passes a filtered-out stream through unobserved', async () => {

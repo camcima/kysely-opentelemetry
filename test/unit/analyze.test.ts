@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { diag } from '@opentelemetry/api';
+import { describe, expect, it, vi } from 'vitest';
 import { createAnalyzer, MAX_ANALYZED_SQL_LENGTH } from '../../src/analysis/analyze.js';
 import { normalizeOptions } from '../../src/options.js';
 import { compile, compileRaw } from '../helpers/compile.js';
@@ -64,6 +65,24 @@ describe('createAnalyzer', () => {
       }),
     );
     expect(analyzeThrow(compile((db) => db.selectFrom('orders').selectAll())).text).toBeUndefined();
+  });
+
+  it('a redact hook that fails or returns a non-string omits only the text, with a warning', () => {
+    const query = compile((db) => db.selectFrom('orders').selectAll());
+    const hooks = [
+      () => {
+        throw new Error('boom');
+      },
+      () => undefined as unknown as string,
+    ];
+    for (const redact of hooks) {
+      const spy = vi.spyOn(diag, 'warn').mockImplementation(() => {});
+      const ctx = createAnalyzer(normalizeOptions({ redact }))(query);
+      expect(ctx.text).toBeUndefined();
+      expect(ctx.fingerprint).toBe('select * from "orders"');
+      expect(spy.mock.calls.some(([msg]) => String(msg).includes('redact'))).toBe(true);
+      spy.mockRestore();
+    }
   });
 
   it('redact sees the whole text, so truncation cannot split a value it matches', () => {

@@ -159,6 +159,14 @@ describe('observeDialect end-to-end', () => {
     expect(observed).toBe(dialect);
   });
 
+  it('a non-boolean enabled is ignored with a warning, even when falsy', () => {
+    const spy = vi.spyOn(diag, 'warn').mockImplementation(() => {});
+    const { dialect } = createFakeDialect();
+    expect(observeDialect(dialect, { enabled: 0 as unknown as boolean })).not.toBe(dialect);
+    expect(spy).toHaveBeenCalledTimes(1);
+    spy.mockRestore();
+  });
+
   it('metrics: false emits spans but no metric', async () => {
     const { db } = makeDb(undefined, { metrics: false });
     await db.selectFrom('orders').selectAll().execute();

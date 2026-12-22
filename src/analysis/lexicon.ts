@@ -26,11 +26,31 @@ export interface SqlLexicon {
    *   so builder queries never rely on `"` identifiers there.
    */
   readonly doubleQuote: 'identifier' | 'string';
-  /** Block comments nest (`/* a /* b *\/ still comment *\/`). */
-  readonly nestedBlockComments: boolean;
-  /** `#` starts a line comment (MySQL). Elsewhere it is an operator or a
-   *  temp-table prefix, so it must not be stripped. */
-  readonly hashComments: boolean;
+  /**
+   * What an inner `/*` does inside a block comment: `nest` needs its own
+   * closer (`/* a /* b *\/ still comment *\/`), `flat` is plain comment text.
+   * `ambiguous`: the comment's end cannot be placed, so the scanner blanks to
+   * end of input.
+   */
+  readonly blockComments: 'nest' | 'flat' | 'ambiguous';
+  /**
+   * Which `--` starts a line comment, and what ends one:
+   * - `standard`: every `--`, up to a newline.
+   * - `carriage-return`: every `--`, up to a newline or a carriage return
+   *   (Postgres).
+   * - `spaced`: only `--` followed by whitespace or a control character;
+   *   `5--1` is two minus signs (MySQL).
+   * - `ambiguous`: could be any of these. Where they disagree in a way that
+   *   changes how later text is read, the scanner blanks to end of input.
+   */
+  readonly dashComments: 'standard' | 'carriage-return' | 'spaced' | 'ambiguous';
+  /**
+   * What `#` starts: a line `comment` (MySQL), or `none`, where it is an
+   * operator or a temp-table prefix and must not be stripped. `ambiguous`
+   * treats it as a comment, but blanks to end of input when the comment holds
+   * anything that could open a region under the operator reading.
+   */
+  readonly hashComments: 'comment' | 'none' | 'ambiguous';
   /**
    * What `[...]` delimits:
    * - `identifier`: a quoted identifier (SQL Server, SQLite), `]]` escaping
@@ -48,42 +68,49 @@ export interface SqlLexicon {
 export const LEXICONS = {
   postgresql: {
     backslash: 'e-strings',
-    nestedBlockComments: true,
-    hashComments: false,
+    blockComments: 'nest',
+    dashComments: 'carriage-return',
+    hashComments: 'none',
     doubleQuote: 'identifier',
     brackets: 'none',
   },
   mysql: {
     backslash: 'escape',
-    nestedBlockComments: false,
-    hashComments: true,
+    blockComments: 'flat',
+    dashComments: 'spaced',
+    hashComments: 'comment',
     doubleQuote: 'string',
     brackets: 'none',
   },
   sqlite: {
     backslash: 'literal',
-    nestedBlockComments: false,
-    hashComments: false,
+    blockComments: 'flat',
+    dashComments: 'standard',
+    hashComments: 'none',
     doubleQuote: 'identifier',
     brackets: 'identifier',
   },
   mssql: {
     backslash: 'literal',
-    nestedBlockComments: true,
-    hashComments: false,
+    blockComments: 'nest',
+    dashComments: 'standard',
+    hashComments: 'none',
     doubleQuote: 'identifier',
     brackets: 'identifier',
   },
-  /** Fail closed on every axis where that costs nothing: each choice can only
-   *  blank more text. Double quotes stay identifiers (the SQL standard), since
-   *  scrubbing them would break fingerprints and table extraction for every
-   *  unrecognized standard-SQL database. Brackets are opaque: keeping them
-   *  verbatim would leak a Postgres subscript's literals, and ignoring them
-   *  would misread a quote inside a T-SQL identifier as a string start. */
+  /** Fail closed: where two databases would place the end of a comment or
+   *  literal differently, blank to end of input. Picking one reading is not
+   *  enough, since resuming inside another database's literal exposes it.
+   *  Double quotes stay identifiers (the SQL standard), since scrubbing them
+   *  would break fingerprints and table extraction for every unrecognized
+   *  standard-SQL database. Brackets are opaque: keeping them verbatim would
+   *  leak a Postgres subscript's literals, and ignoring them would misread a
+   *  quote inside a T-SQL identifier as a string start. */
   unknown: {
     backslash: 'ambiguous',
-    nestedBlockComments: true,
-    hashComments: true,
+    blockComments: 'ambiguous',
+    dashComments: 'ambiguous',
+    hashComments: 'ambiguous',
     doubleQuote: 'identifier',
     brackets: 'opaque',
   },

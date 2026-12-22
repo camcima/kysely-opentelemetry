@@ -55,7 +55,10 @@ export interface KyselyOtelOptions {
   shouldObserve?: (ctx: QueryContext) => boolean;
   /** Custom attributes hook. Failures are swallowed. Cardinality/PII is the caller's responsibility. */
   attributes?: (ctx: QueryContext) => Attributes;
-  /** Extra query-text scrubbing, runs last in all emitting modes. Throwing omits db.query.text. */
+  /** Extra query-text scrubbing, runs last in all emitting modes. Throwing, or
+   *  returning a non-string, omits db.query.text. Does NOT affect
+   *  db.query.fingerprint, which carries the same sanitized text: set
+   *  `fingerprint: false` too if that text must not be exported. */
   redact?: (sql: string) => string;
   /** Use this TracerProvider instead of the global @opentelemetry/api registry. */
   tracerProvider?: TracerProvider;
@@ -133,7 +136,7 @@ const INVALID_BOOLEAN = {
  *  else that is not a boolean warns and takes `invalid`, which the two
  *  error-capture options set to false: they gate driver error text, which
  *  can echo submitted values, so a misconfiguration must not enable them. */
-function normalizeBoolean(
+export function normalizeBoolean(
   value: unknown,
   option: keyof typeof INVALID_BOOLEAN,
   defaultValue: boolean,

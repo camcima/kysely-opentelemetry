@@ -1,4 +1,10 @@
-import { ValueType, type Attributes, type Histogram, type Meter } from '@opentelemetry/api';
+import {
+  ValueType,
+  type Attributes,
+  type Context,
+  type Histogram,
+  type Meter,
+} from '@opentelemetry/api';
 import type { QueryContext } from '../analysis/analyze.js';
 import type { NormalizedOptions } from '../options.js';
 import {
@@ -68,6 +74,8 @@ function derivePoolName(options: NormalizedOptions, dbSystem: string): string {
   return namespace ?? dbSystem;
 }
 
+/** `spanContext` is the query span's context, so SDKs that support exemplars
+ *  link the measurement to that span rather than to its parent. */
 export function recordDuration(
   histogram: Histogram,
   ctx: QueryContext,
@@ -75,6 +83,7 @@ export function recordDuration(
   options: NormalizedOptions,
   durationMs: number,
   errType?: string,
+  spanContext?: Context,
 ): void {
   const attrs: Attributes = {
     [ATTR_DB_SYSTEM]: dbSystem,
@@ -86,5 +95,5 @@ export function recordDuration(
   if (options.summary) attrs[ATTR_DB_QUERY_SUMMARY] = ctx.summary;
   if (ctx.primaryTable !== undefined) attrs[ATTR_DB_COLLECTION] = ctx.primaryTable;
   if (errType !== undefined) attrs[ATTR_ERROR_TYPE] = errType;
-  histogram.record(durationMs / 1000, attrs);
+  histogram.record(durationMs / 1000, attrs, spanContext);
 }

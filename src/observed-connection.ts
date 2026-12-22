@@ -46,7 +46,6 @@ export class ObservedConnection implements DatabaseConnection {
    *  `| undefined` (not optional) because they are explicitly assigned
    *  undefined, which exactOptionalPropertyTypes forbids on `?:` fields. */
   transactionSpan: Span | undefined = undefined;
-  transactionContext: Context | undefined = undefined;
   /** Span active when the transaction began; when the active span at query
    *  time differs, the user opened their own span inside the callback. */
   transactionParentSpan: Span | undefined = undefined;
@@ -80,16 +79,16 @@ export class ObservedConnection implements DatabaseConnection {
     const started = this.startQuery(compiledQuery);
     if (!started) return this.inner.executeQuery<R>(compiledQuery, options);
 
-    const { span, ctx, spanContext, startTime } = started;
+    const { span, spanContext } = started;
     try {
       const result = await context.with(spanContext, () =>
         this.inner.executeQuery<R>(compiledQuery, options),
       );
-      this.finishSuccess(ctx, startTime);
+      this.finishSuccess(started);
       setResultAttributes(span, result);
       return result;
     } catch (error) {
-      this.finishFailure(span, ctx, startTime, error);
+      this.finishFailure(started, error);
       throw error;
     } finally {
       safeEnd(span);
@@ -104,7 +103,7 @@ export class ObservedConnection implements DatabaseConnection {
     const started = this.startQuery(compiledQuery);
     if (!started) return this.inner.streamQuery<R>(compiledQuery, chunkSize, options);
 
-    const { span, ctx, spanContext, startTime } = started;
+    const { span, spanContext } = started;
     // Built-in dialects use async generators (never throw here), but the
     // interface permits a plain method that throws synchronously — without
     // this guard that span would leak open, unregistered in #openStreamEnders.
@@ -114,7 +113,7 @@ export class ObservedConnection implements DatabaseConnection {
         this.inner.streamQuery<R>(compiledQuery, chunkSize, options),
       );
     } catch (error) {
-      this.finishFailure(span, ctx, startTime, error);
+      this.finishFailure(started, error);
       safeEnd(span);
       throw error;
     }
@@ -142,10 +141,10 @@ export class ObservedConnection implements DatabaseConnection {
             // operation duration; recording lease-time as a success would pollute
             // the db.client.operation.duration histogram.
           } else {
-            this.finishSuccess(ctx, startTime);
+            this.finishSuccess(started);
           }
         } else {
-          this.finishFailure(span, ctx, startTime, error);
+          this.finishFailure(started, error);
         }
       } finally {
         safeEnd(span);
@@ -247,14 +246,18 @@ export class ObservedConnection implements DatabaseConnection {
   /** Inside a transaction, parent queries to the TRANSACTION span — unless
    *  the user opened their own span since BEGIN, in which case their
    *  hierarchy wins (the TRANSACTION span can never be in the ambient
-   *  context, so the two lineages cannot be combined). */
+   *  context, so the two lineages cannot be combined). Only the span is
+   *  replaced: baggage, tracing suppression and anything else the caller put
+   *  in the active context since BEGIN still applies. */
   private pickParent(): Context {
     const active = context.active();
-    if (this.transactionContext === undefined) return active;
-    return trace.getSpan(active) === this.transactionParentSpan ? this.transactionContext : active;
+    if (this.transactionSpan === undefined) return active;
+    return trace.getSpan(active) === this.transactionParentSpan
+      ? trace.setSpan(active, this.transactionSpan)
+      : active;
   }
 
-  private finishSuccess(ctx: QueryContext, startTime: number): void {
+  private finishSuccess({ ctx, spanContext, startTime }: StartedQuery): void {
     try {
       if (this.deps.histogram) {
         recordDuration(
@@ -263,6 +266,8 @@ export class ObservedConnection implements DatabaseConnection {
           this.deps.dbSystem,
           this.deps.options,
           performance.now() - startTime,
+          undefined,
+          spanContext,
         );
       }
     } catch (error) {
@@ -270,7 +275,7 @@ export class ObservedConnection implements DatabaseConnection {
     }
   }
 
-  private finishFailure(span: Span, ctx: QueryContext, startTime: number, error: unknown): void {
+  private finishFailure({ span, ctx, spanContext, startTime }: StartedQuery, error: unknown): void {
     try {
       const errType = recordError(span, error, this.deps.options);
       if (this.deps.histogram) {
@@ -281,6 +286,7 @@ export class ObservedConnection implements DatabaseConnection {
           this.deps.options,
           performance.now() - startTime,
           errType,
+          spanContext,
         );
       }
     } catch (err) {
@@ -291,7 +297,9 @@ export class ObservedConnection implements DatabaseConnection {
 
 function safeShouldObserve(filter: (ctx: QueryContext) => boolean, ctx: QueryContext): boolean {
   try {
-    return filter(ctx);
+    // Only an explicit false skips; a filter that returns nothing must not
+    // silently disable instrumentation.
+    return filter(ctx) !== false;
   } catch (error) {
     warnLimited('shouldObserve filter threw; observing the query (fail-open)', error);
     return true; // fail-open: a broken filter must not disable instrumentation
