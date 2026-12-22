@@ -1,6 +1,6 @@
 {
   "name": "kysely-opentelemetry",
-  "version": "0.2.4",
+  "version": "0.3.0",
   "description": "OpenTelemetry instrumentation for Kysely: semconv-compliant spans and metrics with stable query grouping keys",
   "keywords": [
     "database",

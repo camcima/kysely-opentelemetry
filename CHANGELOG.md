@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.3.0](https://github.com/camcima/kysely-opentelemetry/compare/v0.2.4...v0.3.0) (2026-12-22)
+
+### Upgrade notes
+
+Some telemetry values change. Update dashboards, alerts and saved queries that depend on them:
+
+* `db.query.hash` and `db.query.fingerprint` change for SQL Server queries with parameters, multi-row inserts and tuple `IN` lists: one query shape now has one hash, whatever its list or batch size.
+* Span names, `db.query.summary`, `db.collection.name` and `kysely.query.tables` can change for raw SQL and for queries with CTEs: keywords, functions and CTE names are no longer reported as tables.
+* On SQL Server, `error.type` is the server error number (such as `2627`) instead of `EREQUEST`.
+* When the database is not recognized, an ambiguous SQL comment now cuts the fingerprint off, so some fingerprints are shorter. Set `dbSystem` to avoid this.
+
+### Bug Fixes
+
+* close literal leaks after comments and correct context, error and option handling ([#92](https://github.com/camcima/kysely-opentelemetry/issues/92)) ([c1a6197](https://github.com/camcima/kysely-opentelemetry/commit/c1a61973972ab5e51e1fb4dc04b37e5b6643b26a))
+* extract only real tables, in linear time ([#90](https://github.com/camcima/kysely-opentelemetry/issues/90)) ([c6a69de](https://github.com/camcima/kysely-opentelemetry/commit/c6a69de26d18dc47191a01f2c11425d92a43a898))
+* group IN lists and batch inserts of any size under one hash ([#91](https://github.com/camcima/kysely-opentelemetry/issues/91)) ([3fb99d3](https://github.com/camcima/kysely-opentelemetry/commit/3fb99d382d515cab1c29bf66d8793b42b3075fb4))
+
 ## [0.2.4](https://github.com/camcima/kysely-opentelemetry/compare/v0.2.3...v0.2.4) (2026-12-04)
 
 ### Bug Fixes
