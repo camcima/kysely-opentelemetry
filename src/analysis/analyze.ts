@@ -5,6 +5,7 @@ import { hashFingerprint } from './hash.js';
 import { LEXICONS, type SqlLexicon } from './lexicon.js';
 import { LruCache } from './lru.js';
 import { operationName } from './operation.js';
+import { warnLimited } from '../otel/diagnostics.js';
 import { summarize } from './summary.js';
 import { extractTables, extractTablesFromRawSql } from './tables.js';
 
@@ -188,8 +189,14 @@ function buildQueryText(
   let text = options.queryText === 'sanitized' ? fullFingerprint : sql;
   if (options.redact) {
     try {
-      text = options.redact(text);
-    } catch {
+      const redacted: unknown = options.redact(text);
+      if (typeof redacted !== 'string') {
+        warnLimited('redact hook did not return a string; db.query.text omitted');
+        return undefined;
+      }
+      text = redacted;
+    } catch (error) {
+      warnLimited('redact hook threw; db.query.text omitted', error);
       return undefined; // safe failure: omit rather than risk leaking
     }
   }

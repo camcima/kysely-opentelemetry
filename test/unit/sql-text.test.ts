@@ -278,8 +278,8 @@ describe('dialect lexicons', () => {
     expect(scrubSqlText(`x = 'a\\' y = '${secret}'`).trim()).toBe('x =');
   });
 
-  it('postgres, mssql and unknown: block comments nest', () => {
-    for (const lexicon of [LEXICONS.postgresql, LEXICONS.mssql, LEXICONS.unknown]) {
+  it('postgres and mssql: block comments nest', () => {
+    for (const lexicon of [LEXICONS.postgresql, LEXICONS.mssql]) {
       const out = scrubSqlText(`SELECT 1 /* a /* b */ ${secret} */ FROM t`, lexicon);
       expect(norm(out)).toBe('SELECT 1 FROM t');
     }

@@ -157,6 +157,35 @@ describe('comment stripping', () => {
   });
 });
 
+describe('a misread comment never exposes a later literal', () => {
+  const literal = "'line1\nSECRET'";
+
+  it('mysql: -- without a following space is two minus signs', () => {
+    expect(fingerprintSql(`SELECT 5--1, ${literal}`, LEXICONS.mysql)).toBe('SELECT ?--?, ?');
+    expect(fingerprintSql('SELECT 1 -- note\n, 2 --\n', LEXICONS.mysql)).toBe('SELECT ? , ?');
+  });
+
+  it('postgres: a carriage return ends a line comment', () => {
+    expect(fingerprintSql(`SELECT 1 -- c\r, ${literal}`, LEXICONS.postgresql)).toBe('SELECT ? , ?');
+  });
+
+  it.each([
+    ['# as an operator', `SELECT a # 1, ${literal}`],
+    ['-- as two minus signs', `SELECT 5--1, ${literal}`],
+    ['a carriage return inside a comment', `SELECT 1 -- c\r, ${literal}`],
+    ['# before a block comment', 'SELECT a # 1 /* x\nSECRET */'],
+    ['nested block comments', "SELECT 1 /* a /* b */, '*/ SECRET'"],
+  ])('unknown database: cuts off at an ambiguous comment: %s', (_name, text) => {
+    expect(fingerprintSql(text)).not.toContain('SECRET');
+  });
+
+  it('unknown database: unambiguous comments do not cut the query off', () => {
+    expect(fingerprintSql("SELECT 1 -- don't stop\r\n, 2 # note\nFROM t /* x */ WHERE a = 1")).toBe(
+      'SELECT ? , ? FROM t WHERE a = ?',
+    );
+  });
+});
+
 describe('dialect-aware literal and comment scrubbing', () => {
   const secret = 'private@example.com';
 

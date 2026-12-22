@@ -1,4 +1,11 @@
-import { metrics, SpanKind, SpanStatusCode, trace } from '@opentelemetry/api';
+import {
+  context,
+  createContextKey,
+  metrics,
+  SpanKind,
+  SpanStatusCode,
+  trace,
+} from '@opentelemetry/api';
 import type { DatabaseConnection } from 'kysely';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createAnalyzer } from '../../src/analysis/analyze.js';
@@ -262,6 +269,45 @@ describe('ObservedDriver transaction spans', () => {
     const userSpan = spans.find((s) => s.name === 'user-step')!;
     expect(querySpan.parentSpanContext?.spanId).toBe(userSpan.spanContext().spanId);
   });
+
+  it('keeps the caller context for queries inside the transaction', async () => {
+    const key = createContextKey('caller');
+    const seen: unknown[] = [];
+    const { driver } = makeDriver({}, () => {
+      seen.push(context.active().getValue(key));
+      return { rows: [] };
+    });
+    const connection = await driver.acquireConnection();
+    await driver.beginTransaction(connection, {});
+    await context.with(context.active().setValue(key, 'value'), () =>
+      connection.executeQuery(SELECT),
+    );
+    await driver.commitTransaction(connection);
+
+    expect(seen).toEqual(['value']);
+    const spans = otel.spanExporter.getFinishedSpans();
+    const txSpan = spans.find((s) => s.name === 'TRANSACTION')!;
+    const querySpan = spans.find((s) => s.name === 'SELECT orders')!;
+    expect(querySpan.parentSpanContext?.spanId).toBe(txSpan.spanContext().spanId);
+  });
+
+  it.each(['commitTransaction', 'rollbackTransaction'] as const)(
+    'runs begin and %s in the TRANSACTION span context',
+    async (finish) => {
+      const { driver, fakeDriver } = makeDriver();
+      const active: Array<string | undefined> = [];
+      const record = async () => {
+        active.push(trace.getSpan(context.active())?.spanContext().spanId);
+      };
+      fakeDriver.beginTransaction = record;
+      fakeDriver[finish] = record;
+      const connection = await driver.acquireConnection();
+      await driver.beginTransaction(connection, {});
+      await driver[finish](connection);
+      const { spanId } = otel.spanExporter.getFinishedSpans()[0]!.spanContext();
+      expect(active).toEqual([spanId, spanId]);
+    },
+  );
 
   it('stamps connection-level attributes on transaction spans', async () => {
     const { driver } = makeDriver({

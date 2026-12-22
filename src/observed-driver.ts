@@ -90,7 +90,9 @@ export class ObservedDriver implements Driver {
     const wrapper = asWrapper(connection);
     if (this.deps.options.transactions && wrapper) this.startTransactionSpan(wrapper);
     try {
-      await this.inner.beginTransaction(unwrap(connection), settings);
+      await inTransactionContext(wrapper, () =>
+        this.inner.beginTransaction(unwrap(connection), settings),
+      );
     } catch (error) {
       if (wrapper) this.endTransactionSpan(wrapper, 'begin_failed', error);
       throw error;
@@ -100,7 +102,7 @@ export class ObservedDriver implements Driver {
   async commitTransaction(connection: DatabaseConnection): Promise<void> {
     const wrapper = asWrapper(connection);
     try {
-      await this.inner.commitTransaction(unwrap(connection));
+      await inTransactionContext(wrapper, () => this.inner.commitTransaction(unwrap(connection)));
       if (wrapper) this.endTransactionSpan(wrapper, 'committed');
     } catch (error) {
       if (wrapper) this.endTransactionSpan(wrapper, 'commit_failed', error);
@@ -111,7 +113,7 @@ export class ObservedDriver implements Driver {
   async rollbackTransaction(connection: DatabaseConnection): Promise<void> {
     const wrapper = asWrapper(connection);
     try {
-      await this.inner.rollbackTransaction(unwrap(connection));
+      await inTransactionContext(wrapper, () => this.inner.rollbackTransaction(unwrap(connection)));
       if (wrapper) this.endTransactionSpan(wrapper, 'rolled_back');
     } catch (error) {
       if (wrapper) this.endTransactionSpan(wrapper, 'rollback_failed', error);
@@ -153,7 +155,6 @@ export class ObservedDriver implements Driver {
       );
       wrapper.transactionSpan = span;
       wrapper.transactionParentSpan = trace.getSpan(parent);
-      wrapper.transactionContext = trace.setSpan(parent, span);
     } catch (error) {
       warnLimited('failed to start transaction span', error);
     }
@@ -162,7 +163,6 @@ export class ObservedDriver implements Driver {
   private endTransactionSpan(wrapper: ObservedConnection, outcome: string, error?: unknown): void {
     const span = wrapper.transactionSpan;
     wrapper.transactionSpan = undefined;
-    wrapper.transactionContext = undefined;
     wrapper.transactionParentSpan = undefined;
     if (!span) return;
     try {
@@ -174,6 +174,13 @@ export class ObservedDriver implements Driver {
       safeEnd(span);
     }
   }
+}
+
+/** Runs BEGIN/COMMIT/ROLLBACK under the TRANSACTION span, so driver-level
+ *  instrumentation nests those statements inside it. */
+function inTransactionContext<T>(wrapper: ObservedConnection | undefined, run: () => T): T {
+  const span = wrapper?.transactionSpan;
+  return span ? context.with(trace.setSpan(context.active(), span), run) : run();
 }
 
 function asWrapper(connection: DatabaseConnection): ObservedConnection | undefined {

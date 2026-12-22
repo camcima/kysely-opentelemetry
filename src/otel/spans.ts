@@ -3,10 +3,13 @@ import type { NormalizedOptions } from '../options.js';
 import { ATTR_ERROR_TYPE } from './attributes.js';
 import { warnLimited } from './diagnostics.js';
 
-/** Semconv error.type: db error code, else error class name, else '_OTHER'. */
+/** Semconv error.type: db error code, else error class name, else '_OTHER'.
+ *  Tedious reports every failed SQL Server request as EREQUEST; the server's
+ *  own error (2627 duplicate key, 1205 deadlock) is in `number`. */
 export function errorType(error: unknown): string {
   if (error && typeof error === 'object') {
-    const code = (error as { code?: unknown }).code;
+    const { code, number } = error as { code?: unknown; number?: unknown };
+    if (code === 'EREQUEST' && typeof number === 'number') return String(number);
     if (typeof code === 'string' && code.length > 0) return code;
     if (error instanceof Error) return error.constructor.name;
   }

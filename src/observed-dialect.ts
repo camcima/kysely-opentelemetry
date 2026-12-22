@@ -19,7 +19,12 @@ import { createAnalyzer } from './analysis/analyze.js';
 import { lexiconFor } from './analysis/lexicon.js';
 import { ObservedDriver } from './observed-driver.js';
 import type { ObservedConnectionDeps } from './observed-connection.js';
-import { normalizeOptions, type KyselyOtelOptions, type NormalizedOptions } from './options.js';
+import {
+  normalizeBoolean,
+  normalizeOptions,
+  type KyselyOtelOptions,
+  type NormalizedOptions,
+} from './options.js';
 import { warnLimited } from './otel/diagnostics.js';
 import {
   createDurationHistogram,
@@ -147,8 +152,9 @@ export function observeDialect(dialect: Dialect, options?: KyselyOtelOptions): D
     }
     return dialect;
   }
-  if (!(options?.enabled ?? true)) return dialect;
-  return new ObservedDialect(dialect, options);
+  if (!normalizeBoolean(options?.enabled, 'enabled', true)) return dialect;
+  // Already validated: passing it on would report an invalid value twice.
+  return new ObservedDialect(dialect, { ...options, enabled: true });
 }
 
 function isObserved(dialect: Dialect): boolean {

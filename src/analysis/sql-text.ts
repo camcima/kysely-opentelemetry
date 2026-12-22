@@ -11,7 +11,7 @@ import { LEXICONS, type SqlLexicon } from './lexicon.js';
  * string literals (`''` doubling), `"..."` and `` `...` `` quoted
  * identifiers, and `$tag$...$tag$` dollar-quoted strings. Syntax that
  * differs per database — backslash escapes in strings, Postgres `E'...'`
- * strings, nested block comments, MySQL `#` comments, and what `[...]`
+ * strings, nested block comments, `--` and `#` comment rules, and what `[...]`
  * delimits — follows the given SqlLexicon; the default is the
  * fail-closed unknown lexicon. An unterminated construct is always blanked to
  * the end of the input — conservative and fail-closed: better to see less
@@ -55,9 +55,9 @@ const WORD_CHAR = /[A-Za-z0-9_$]/;
 const IDENT_CHAR = /[A-Za-z0-9_$\u0080-\uffff]/;
 const IDENT_START = /[A-Za-z_\u0080-\uffff]/;
 
-/** Inside an opaque `[...]` region, characters that could open a string or a
- *  nested region under the subscript reading. */
-const AMBIGUOUS_IN_BRACKETS = /['"`$[]/;
+/** Inside an opaque `[...]` region or an ambiguous line comment, text that
+ *  could open a string, comment or nested region under the other reading. */
+const COULD_OPEN_REGION = /['"`$[]|\/\*/;
 
 export function maskSqlText(sql: string, lexicon: SqlLexicon = LEXICONS.unknown): string {
   return transformSql(sql, lexicon, () => 'blank');
@@ -127,12 +127,19 @@ function transformSql(
       ch === '$' && !(runStart !== -1 && IDENT_START.test(sql[runStart]!))
         ? DOLLAR_TAG.exec(sql.slice(i))?.[0]
         : undefined;
-    if (ch === '-' && next === '-') {
-      i = emit(sql, out, i, sql.indexOf('\n', i + 2), actionFor('comment'));
-    } else if (ch === '#' && lexicon.hashComments) {
-      i = emit(sql, out, i, sql.indexOf('\n', i + 1), actionFor('comment'));
+    if (
+      ch === '-' &&
+      next === '-' &&
+      (lexicon.dashComments !== 'spaced' || isBlankOrControl(sql, i + 2))
+    ) {
+      i = emit(sql, out, i, dashCommentEnd(sql, i, lexicon.dashComments), actionFor('comment'));
+    } else if (ch === '#' && lexicon.hashComments !== 'none') {
+      const end = sql.indexOf('\n', i + 1);
+      const ambiguous =
+        lexicon.hashComments === 'ambiguous' && COULD_OPEN_REGION.test(sql.slice(i + 1, end));
+      i = emit(sql, out, i, ambiguous ? -1 : end, actionFor('comment'));
     } else if (ch === '/' && next === '*') {
-      const end = blockCommentEnd(sql, i, lexicon.nestedBlockComments);
+      const end = blockCommentEnd(sql, i, lexicon.blockComments);
       i = emit(sql, out, i, end, actionFor('comment'));
     } else if (ch === "'") {
       i = emitQuoted(sql, out, i, i, stringBackslash, actionFor('string'));
@@ -161,7 +168,7 @@ function transformSql(
       // may sit inside a string or nested subscript under the other reading,
       // and the quotes after it would pair differently. Fail closed.
       const ambiguous =
-        region === 'opaque' && close !== -1 && AMBIGUOUS_IN_BRACKETS.test(sql.slice(i + 1, close));
+        region === 'opaque' && close !== -1 && COULD_OPEN_REGION.test(sql.slice(i + 1, close));
       i = emit(sql, out, i, close === -1 || ambiguous ? -1 : close + 1, actionFor(region));
     } else if (dollarTag) {
       const close = sql.indexOf(dollarTag, i + dollarTag.length);
@@ -177,9 +184,35 @@ function transformSql(
   return out.join('');
 }
 
-/** End (exclusive) of the block comment opening at `start`, or -1 when
- *  unterminated. With nesting, each inner opener needs its own closer. */
-function blockCommentEnd(sql: string, start: number, nested: boolean): number {
+/** MySQL's test for the character after `--`; end of input counts too. */
+function isBlankOrControl(sql: string, index: number): boolean {
+  if (index >= sql.length) return true;
+  const code = sql.charCodeAt(index);
+  return code <= 0x20 || code === 0x7f;
+}
+
+/** Position of the line break ending the `--` comment opening at `start`, or
+ *  -1 when it runs to end of input or its end cannot be placed safely. */
+function dashCommentEnd(sql: string, start: number, mode: SqlLexicon['dashComments']): number {
+  const newline = sql.indexOf('\n', start + 2);
+  if (mode === 'standard' || mode === 'spaced') return newline;
+  const carriageReturn = sql.indexOf('\r', start + 2);
+  const first =
+    carriageReturn !== -1 && (newline === -1 || carriageReturn < newline)
+      ? carriageReturn
+      : newline;
+  if (mode === 'carriage-return') return first;
+  // Ambiguous. A lone \r ends the comment on some databases only (\r\n ends
+  // it on all of them), and an unspaced `--` may not be a comment at all.
+  const loneReturn = first !== newline && first + 1 !== newline;
+  const maybeCode = !isBlankOrControl(sql, start + 2);
+  if (loneReturn || (maybeCode && COULD_OPEN_REGION.test(sql.slice(start + 2, first)))) return -1;
+  return first;
+}
+
+/** End (exclusive) of the block comment opening at `start`, or -1 when it is
+ *  unterminated or its end cannot be placed safely. */
+function blockCommentEnd(sql: string, start: number, mode: SqlLexicon['blockComments']): number {
   let depth = 1;
   let i = start + 2;
   while (i < sql.length) {
@@ -187,7 +220,8 @@ function blockCommentEnd(sql: string, start: number, nested: boolean): number {
       depth -= 1;
       i += 2;
       if (depth === 0) return i;
-    } else if (nested && sql[i] === '/' && sql[i + 1] === '*') {
+    } else if (mode !== 'flat' && sql[i] === '/' && sql[i + 1] === '*') {
+      if (mode === 'ambiguous') return -1;
       depth += 1;
       i += 2;
     } else {
@@ -208,9 +242,9 @@ function blockCommentEnd(sql: string, start: number, nested: boolean): number {
 function emit(sql: string, out: string[], from: number, to: number, action: RegionAction): number {
   const end = to === -1 ? sql.length : to;
   if (to === -1 || action === 'blank') {
-    for (let i = from; i < end; i += 1) out.push(' ');
+    out.push(' '.repeat(end - from));
   } else if (action === 'keep') {
-    for (let i = from; i < end; i += 1) out.push(sql[i]!);
+    out.push(sql.slice(from, end));
   } else if (action === 'placeholder') {
     out.push('?');
   } else {

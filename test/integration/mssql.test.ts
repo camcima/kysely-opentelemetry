@@ -103,5 +103,6 @@ describe('mssql end-to-end', () => {
       .find((s) => s.attributes['error.type'] !== undefined)!;
     expect(failed).toBeDefined();
     expect(failed.status.code).toBe(2); // SpanStatusCode.ERROR
+    expect(failed.attributes['error.type']).toBe('2627'); // duplicate key
   });
 });
