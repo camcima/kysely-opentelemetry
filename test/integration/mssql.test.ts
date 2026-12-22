@@ -74,6 +74,13 @@ describe('mssql end-to-end', () => {
     expect(JSON.stringify(select.attributes)).not.toContain('paid');
   });
 
+  it('groups IN lists of different lengths under one hash', async () => {
+    await db.selectFrom('orders').selectAll().where('id', 'in', [1]).execute();
+    await db.selectFrom('orders').selectAll().where('id', 'in', [1, 2, 3]).execute();
+    const [first, second] = otel.spanExporter.getFinishedSpans();
+    expect(second!.attributes['db.query.hash']).toBe(first!.attributes['db.query.hash']);
+  });
+
   it('traces committed transactions with query spans nested under TRANSACTION', async () => {
     await db.transaction().execute(async (trx) => {
       await trx.insertInto('orders').values({ id: 2, status: 'tx' }).execute();

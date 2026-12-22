@@ -1,3 +1,14 @@
+import {
+  DummyDriver,
+  Kysely,
+  MssqlQueryCompiler,
+  MysqlQueryCompiler,
+  PostgresAdapter,
+  PostgresIntrospector,
+  PostgresQueryCompiler,
+  SqliteQueryCompiler,
+  type QueryCompiler,
+} from 'kysely';
 import { describe, expect, it } from 'vitest';
 import { fingerprintSql } from '../../src/analysis/fingerprint.js';
 import { LEXICONS } from '../../src/analysis/lexicon.js';
@@ -223,5 +234,60 @@ describe('dialect-aware literal and comment scrubbing', () => {
     const my = (v: string, tag: string) =>
       fingerprintSql(`SELECT 1 # ${tag}\nFROM t WHERE p = 'a\\'b' AND n = '${v}'`, LEXICONS.mysql);
     expect(my('alice', 'req=1')).toBe(my('bob', 'req=2'));
+  });
+});
+
+describe('fingerprints do not depend on list or batch size', () => {
+  // Only the query compiler matters for the SQL text; nothing is executed.
+  const compiling = (compiler: QueryCompiler) =>
+    new Kysely<any>({
+      dialect: {
+        createAdapter: () => new PostgresAdapter(),
+        createDriver: () => new DummyDriver(),
+        createIntrospector: (k) => new PostgresIntrospector(k),
+        createQueryCompiler: () => compiler,
+      },
+    });
+  const dbs = {
+    postgresql: compiling(new PostgresQueryCompiler()),
+    mysql: compiling(new MysqlQueryCompiler()),
+    sqlite: compiling(new SqliteQueryCompiler()),
+    mssql: compiling(new MssqlQueryCompiler()),
+  };
+  const ids = (n: number) => Array.from({ length: n }, (_, i) => i);
+
+  describe.each(['postgresql', 'mysql', 'sqlite', 'mssql'] as const)('%s', (name) => {
+    it('groups IN lists of any length', () => {
+      const print = (n: number) =>
+        fingerprintSql(
+          dbs[name].selectFrom('orders').selectAll().where('id', 'in', ids(n)).compile().sql,
+          LEXICONS[name],
+        );
+      expect(print(1)).toMatch(/ IN \(\?\)$/);
+      expect(print(3)).toBe(print(1));
+    });
+
+    it('groups batch inserts of any row count', () => {
+      const print = (n: number) => {
+        const rows = ids(n).map((i) => ({ a: i, b: i }));
+        return fingerprintSql(
+          dbs[name].insertInto('orders').values(rows).compile().sql,
+          LEXICONS[name],
+        );
+      };
+      expect(print(1)).toMatch(/ values \(\?, \?\)$/);
+      expect(print(3)).toBe(print(1));
+    });
+  });
+
+  it('groups IN lists of tuples', () => {
+    expect(fingerprintSql('WHERE (a, b) IN (($1, $2), ($3, $4))')).toBe('WHERE (a, b) IN ((?, ?))');
+    expect(fingerprintSql('WHERE (a, b) in ((1, 2))')).toBe('WHERE (a, b) IN ((?, ?))');
+  });
+
+  it('keeps rows with expressions distinct', () => {
+    expect(fingerprintSql('INSERT INTO t VALUES (1, DEFAULT), (2, now())')).toBe(
+      'INSERT INTO t VALUES (?, DEFAULT), (?, now())',
+    );
   });
 });
