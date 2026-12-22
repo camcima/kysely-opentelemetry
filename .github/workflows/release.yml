@@ -74,7 +74,7 @@ jobs:
       # `exports` maps. An ESM-only package (no `require` condition) uses
       # `--attw-profile esm-only` instead: node16 fails it with CJSResolvesToESM.
       # Drop the argument for a package that ships `typesVersions`. Keep this
-      # identical to the verify:pack script (see docs/RELEASING.md).
+      # identical to the verify:pack script (see RELEASING.md).
       - name: Verify packed tarballs
         run: node scripts/verify-pack.mjs --attw-profile node16
 
