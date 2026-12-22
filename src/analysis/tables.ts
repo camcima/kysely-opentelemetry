@@ -24,132 +24,208 @@ interface TableNodeShape {
  */
 const VALUE_NODE_KINDS = new Set(['ValueNode', 'PrimitiveValueListNode']);
 
+/** Names of the CTEs visible at a point in the tree; an unqualified reference
+ *  to one of them is not a physical table. */
+type CteScope = ReadonlySet<string>;
+
+interface WithNodeShape {
+  kind: 'WithNode';
+  recursive?: boolean;
+  expressions: ReadonlyArray<{
+    name: { table: TableNodeShape };
+    expression: unknown;
+  }>;
+}
+
 /**
  * Generic recursive walk over the operation-node tree collecting every
- * TableNode. Walking generically (instead of per-clause) covers joins,
- * subqueries, CTEs and dialect-specific nodes for free.
+ * TableNode that is not a reference to a CTE. Walking generically (instead of
+ * per-clause) covers joins, subqueries, CTEs and dialect-specific nodes for
+ * free.
  */
 export function extractTables(node: object): TableExtraction {
-  const tables: string[] = [];
+  const tables = new Set<string>();
   const state = { truncated: false };
-  walk(node, tables, new Set<string>(), state);
-  return { tables, truncated: state.truncated };
+  walk(node, tables, new Set(), state);
+  return { tables: [...tables], truncated: state.truncated };
 }
 
 function walk(
   value: unknown,
-  tables: string[],
-  seen: Set<string>,
+  tables: Set<string>,
+  scope: CteScope,
   state: { truncated: boolean },
 ): void {
   if (state.truncated || value === null || typeof value !== 'object') return;
   if (Array.isArray(value)) {
-    for (const item of value) walk(item, tables, seen, state);
+    for (const item of value) walk(item, tables, scope, state);
     return;
   }
-  const node = value as { kind?: string };
+  const node = value as { kind?: string; with?: WithNodeShape };
   if (node.kind !== undefined && VALUE_NODE_KINDS.has(node.kind)) return;
   if (node.kind === 'TableNode') {
     const { table } = node as unknown as TableNodeShape;
+    if (!table.schema && scope.has(table.identifier.name)) return;
     const name = table.schema
       ? `${table.schema.name}.${table.identifier.name}`
       : table.identifier.name;
-    if (!seen.has(name)) {
-      if (tables.length >= MAX_TABLES) {
+    if (!tables.has(name)) {
+      if (tables.size >= MAX_TABLES) {
         state.truncated = true; // a 21st distinct table exists; stop walking
         return;
       }
-      seen.add(name);
-      tables.push(name);
+      tables.add(name);
     }
     return;
   }
+  const withNode = node.with?.kind === 'WithNode' ? node.with : undefined;
+  const inner = withNode ? new Set([...scope, ...cteNames(withNode)]) : scope;
   for (const [key, child] of Object.entries(node)) {
     // ReferenceNode.table qualifies a column reference (e.g. `c2.id`) and may
     // carry an alias rather than a base table name — it is not a table
     // location (FROM/JOIN/INTO/UPDATE target), so it must not be collected.
     if (node.kind === 'ReferenceNode' && key === 'table') continue;
-    walk(child, tables, seen, state);
+    if (key === 'with' && withNode) continue;
+    // An INSERT/MERGE target is always a physical table, never a CTE.
+    walk(child, tables, key === 'into' ? scope : inner, state);
+  }
+  // Last, so the main statement's tables come before those only a CTE reads.
+  if (withNode) walkCtes(withNode, tables, scope, state);
+}
+
+/** Each CTE body sees the CTEs defined before it, and itself only when the
+ *  list is RECURSIVE: `with orders as (select … from orders)` reads the
+ *  physical table. */
+function walkCtes(
+  node: WithNodeShape,
+  tables: Set<string>,
+  outer: CteScope,
+  state: { truncated: boolean },
+): void {
+  const scope = new Set(node.recursive ? [...outer, ...cteNames(node)] : outer);
+  for (const cte of node.expressions) {
+    walk(cte.expression, tables, scope, state);
+    scope.add(cte.name.table.table.identifier.name);
   }
 }
 
-const RAW_TABLE =
-  /\b(?:from|join|into|update|truncate(?:\s+table)?)\s+(?:only\s+)?([A-Za-z_][\w$]*(?:\.[A-Za-z_][\w$]*)?)/gi;
+function cteNames(node: WithNodeShape): string[] {
+  return node.expressions.map((cte) => cte.name.table.table.identifier.name);
+}
 
-/** `alias AS (` / `alias (cols) AS [NOT] [MATERIALIZED] (` — a CTE definition. */
-const CTE_ALIAS =
-  /\b([A-Za-z_][\w$]*)\s*(?:\([^()]*\))?\s+as\s+(?:not\s+)?(?:materialized\s+)?\(/gi;
+/** Words (non-ASCII characters count as letters), else single characters. */
+const TOKEN = /[\w$\u0080-\uffff]+|\S/g;
+const WORD = /^[A-Za-z_\u0080-\uffff]/;
+
+/** Keywords that a table name (optionally after ONLY) can follow. */
+const TABLE_ANCHORS = new Set(['from', 'join', 'into', 'update', 'truncate']);
+
+/** Before UPDATE, these mean it is not a statement: `ON CONFLICT DO UPDATE`,
+ *  `ON DUPLICATE KEY UPDATE`, `FOR [NO KEY] UPDATE`, `ON UPDATE CASCADE`. */
+const NOT_UPDATE_STATEMENT = new Set(['do', 'key', 'for', 'on']);
+
+/** Functions whose argument syntax uses FROM: `extract(year from x)`. */
+const FROM_ARGUMENT_FUNCTIONS = new Set(['extract', 'substring', 'trim', 'overlay']);
+
+/** Reserved words that can directly follow an anchor without naming a table
+ *  (`UPDATE SET` in MERGE, `JOIN LATERAL`). */
+const NOT_A_TABLE = new Set(['set', 'lateral', 'select', 'values']);
+
+/** T-SQL accepts table hints without WITH: `FROM orders (NOLOCK)`. Any other
+ *  `FROM name (` is a function call. */
+const TABLE_HINTS = new Set(['nolock', 'readpast', 'updlock', 'rowlock', 'holdlock']);
 
 /**
  * Best-effort extraction for RawNode queries, on masked SQL so table-like
  * words inside comments and string literals are never matched. Quoted
  * identifiers holding one simple name are unquoted first, so `FROM "orders"`
- * extracts `orders` instead of blanking the name (and instead of the scanner
- * skipping the blank and misreading the next keyword as a table). CTE
- * aliases are excluded (they are not real tables), and tables referenced by
- * the main statement (paren-depth 0) are ordered before tables that only
- * appear inside CTE bodies/subqueries — so `primaryTable`/
+ * extracts `orders`; any other quoted name is a `?` token, which never
+ * matches a name. CTE aliases are excluded (they are not real tables), and
+ * tables referenced by the main statement (paren-depth 0) are ordered before
+ * tables that only appear inside CTE bodies/subqueries — so `primaryTable`/
  * `db.collection.name` agrees with the operation verb for
  * `WITH ... INSERT INTO target ...`.
+ *
+ * Works on a flat token list in linear time. Regexes over the masked text are
+ * a trap here: blanked comments are long whitespace runs, which adjacent
+ * `\s*`/`\s+` quantifiers backtrack over quadratically.
  */
 export function extractTablesFromRawSql(
   sql: string,
   lexicon: SqlLexicon = LEXICONS.unknown,
 ): TableExtraction {
-  const masked = maskSqlTextUnquotingIdentifiers(sql, lexicon);
-  const aliases = collectCteAliases(masked);
-  const topLevel: string[] = [];
-  const nested: string[] = [];
-  const seen = new Map<string, number>(); // name → paren depth of first sighting
-  const regex = new RegExp(RAW_TABLE.source, RAW_TABLE.flags);
-  let pos = 0;
-  let depth = 0;
-  let match: RegExpExecArray | null;
-  while ((match = regex.exec(masked)) !== null) {
-    for (; pos < match.index; pos += 1) {
-      const ch = masked[pos];
-      if (ch === '(') depth += 1;
-      else if (ch === ')' && depth > 0) depth -= 1;
-    }
-    const name = match[1];
-    if (!name || aliases.has(name.toLowerCase())) continue;
-    if (isBacktrackedKeyword(name, masked, regex.lastIndex)) continue;
-    const seenDepth = seen.get(name);
-    if (seenDepth === undefined) {
-      seen.set(name, depth);
-      (depth === 0 ? topLevel : nested).push(name);
-    } else if (depth === 0 && seenDepth > 0) {
-      // First sighting was inside a CTE body; a depth-0 reference promotes it.
-      nested.splice(nested.indexOf(name), 1);
-      topLevel.push(name);
-      seen.set(name, 0);
-    }
+  const tokens = maskSqlTextUnquotingIdentifiers(sql, lexicon).match(TOKEN) ?? [];
+  const words = tokens.map((token) => token.toLowerCase());
+  const aliases = collectCteAliases(words);
+  const topLevel = new Set<string>();
+  const nested = new Set<string>();
+  const openers: Array<string | undefined> = []; // the word before each open paren
+  for (let i = 0; i < words.length; i += 1) {
+    const word = words[i]!;
+    if (word === '(') openers.push(words[i - 1]);
+    else if (word === ')') openers.pop();
+    if (!TABLE_ANCHORS.has(word) || !isTableClause(word, words[i - 1], openers.at(-1))) continue;
+    const name = tableNameAfter(i, tokens, words);
+    if (name === undefined || aliases.has(name.toLowerCase())) continue;
+    (openers.length === 0 ? topLevel : nested).add(name);
   }
-  const all = [...topLevel, ...nested];
+  const all = [...new Set([...topLevel, ...nested])];
   return { tables: all.slice(0, MAX_TABLES), truncated: all.length > MAX_TABLES };
 }
 
-/** On `TRUNCATE TABLE ?` / `FROM ONLY ?` (the `?` sentinel marks a
- *  non-simple quoted name), the regex engine backtracks out of the optional
- *  `(?:\s+table)?` / `(?:only\s+)?` group and captures the keyword itself as
- *  the table name. A capture of exactly TABLE/ONLY whose next non-space
- *  character is the sentinel is that artifact, never a real table. (A table
- *  genuinely named `table`/`only` is followed by real SQL, not the
- *  sentinel, and survives this check.) */
-function isBacktrackedKeyword(name: string, masked: string, index: number): boolean {
-  const lower = name.toLowerCase();
-  if (lower !== 'table' && lower !== 'only') return false;
-  let i = index;
-  while (i < masked.length && /\s/.test(masked[i]!)) i += 1;
-  return masked[i] === '?';
+function isTableClause(
+  anchor: string,
+  previous: string | undefined,
+  opener: string | undefined,
+): boolean {
+  if (anchor === 'update') return previous === undefined || !NOT_UPDATE_STATEMENT.has(previous);
+  if (anchor === 'from') {
+    // IS [NOT] DISTINCT FROM, and FROM as function-argument syntax.
+    return previous !== 'distinct' && !(opener && FROM_ARGUMENT_FUNCTIONS.has(opener));
+  }
+  return true;
 }
 
-/** CTE alias names of a masked `WITH ...` query, lowercased; empty otherwise. */
-function collectCteAliases(masked: string): Set<string> {
+/** The table name following the anchor at `anchor`, or undefined if none. */
+function tableNameAfter(anchor: number, tokens: string[], words: string[]): string | undefined {
+  // TABLE and ONLY are keywords here only when a name (or the `?` of a
+  // non-simple quoted name) follows; otherwise they are the name.
+  const nameFollows = (at: number): boolean => tokens[at] === '?' || WORD.test(tokens[at] ?? '');
+  let i = anchor + 1;
+  if (words[anchor] === 'truncate' && words[i] === 'table' && nameFollows(i + 1)) i += 1;
+  if (words[i] === 'only' && nameFollows(i + 1)) i += 1;
+  if (!WORD.test(tokens[i] ?? '') || NOT_A_TABLE.has(words[i]!)) return undefined;
+  let name = tokens[i]!;
+  i += 1;
+  while (tokens[i] === '.') {
+    while (tokens[i] === '.') {
+      name += '.';
+      i += 1;
+    }
+    if (!WORD.test(tokens[i] ?? '')) return undefined; // a part is not a simple name
+    name += tokens[i]!;
+    i += 1;
+  }
+  const isCall = tokens[i] === '(' && !TABLE_HINTS.has(words[i + 1] ?? '');
+  if (isCall && (words[anchor] === 'from' || words[anchor] === 'join')) return undefined;
+  return name;
+}
+
+/** CTE alias names of a tokenized `WITH ...` query; empty otherwise. Finds
+ *  `alias AS (` / `alias (cols) AS [NOT] [MATERIALIZED] (`. */
+function collectCteAliases(words: string[]): Set<string> {
   const aliases = new Set<string>();
-  if (!/^\s*with\b/i.test(masked)) return aliases;
-  const regex = new RegExp(CTE_ALIAS.source, CTE_ALIAS.flags);
-  let match: RegExpExecArray | null;
-  while ((match = regex.exec(masked)) !== null) aliases.add(match[1]!.toLowerCase());
+  if (words[0] !== 'with') return aliases;
+  let columnListAt = -1; // latest open paren
+  for (let i = 1; i < words.length; i += 1) {
+    if (words[i] === '(') columnListAt = i;
+    if (words[i] !== 'as') continue;
+    let body = i + 1;
+    if (words[body] === 'not') body += 1;
+    if (words[body] === 'materialized') body += 1;
+    if (words[body] !== '(') continue;
+    const alias = words[(words[i - 1] === ')' ? columnListAt : i) - 1];
+    if (alias !== undefined && WORD.test(alias)) aliases.add(alias);
+  }
   return aliases;
 }
