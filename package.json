@@ -83,7 +83,7 @@
     "@types/pg": "^8.20.0",
     "@vitest/coverage-v8": "^5.0.1",
     "better-sqlite3": "^13.0.1",
-    "kysely": "0.29.9",
+    "kysely": "0.29.10",
     "lefthook": "^2.1.10",
     "mysql2": "^3.23.2",
     "oxfmt": "0.83.0",
